@@ -67,6 +67,8 @@ std::pair<double, double> range(const Geometry &g, const std::vector<Displacemen
             high = std::max(high, p.z);
         }
     }
+    if (!std::isfinite(low) || !std::isfinite(high))
+        fail("no valid candidate vertices", side, -1, -1, {});
     return {low, high};
 }
 std::pair<double, double> commonRange(const Geometry &l, const std::vector<Displacement> &a,
@@ -97,7 +99,9 @@ ContactZGrid ProjectedZContact::makeGrid(const Geometry &l, const State &a, cons
     grid.commonLow = base.first;
     grid.commonHigh = base.second;
     // With M>=3, each guard is exactly one final midpoint cell wide.
-    const double guard = (base.second - base.first) / std::max(1, sections - 2);
+    // With only one or two cells, use a half nominal cell guard so there
+    // are still integration points in the base interval.
+    const double guard = (base.second - base.first) / (sections >= 3 ? sections - 2 : 2 * sections);
     grid.low = base.first - guard;
     grid.high = base.second + guard;
     grid.dz = (grid.high - grid.low) / sections;

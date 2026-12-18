@@ -120,6 +120,9 @@ int main() {
         near(c.summary.maxPenetration, 1e-4);
         near(c.summary.forceR.y, pressure(1e-4) * 6e-6);
         conservation(c, l, closed);
+        for (int m : {1, 2})
+            check(evaluate(l, closed, m).summary.forceR.y > 0, "coarse AP grid missed a fully closed plane");
+
         // T03 and T07: three-dimensional normal and damping work.
         Fold sl(x, z, 0.2, 0.5, 0), sr(x, z, 0.2, 0.5, -0.1, 0.2);
         const double ny = 1 / std::sqrt(1 + 0.2 * 0.2 + 0.5 * 0.5);
@@ -200,7 +203,7 @@ int main() {
         near(envelope.summary.projectedArea, 6);
         near(envelope.summary.forceR.y, c.summary.forceR.y);
         // T09: adoption, cancellation, diagnostic isolation, and z modal force.
-        Fold dl(x, z, 0, 0.5, 0), dr(x, z, 0, 0.5, -0.1, 0.2);
+        Fold dl(x, z, 0, 2.0, 0), dr(x, z, 0, 2.0, -0.1, 0.2);
         ModeData modeL, modeR;
         modeL.nModes = modeR.nModes = 1;
         modeL.modes.resize(1, std::vector<Displacement>(dl.geom.nPoints, {0, 0, 1}));
@@ -208,6 +211,10 @@ int main() {
         dl.state.nSteps = dr.state.nSteps = 2;
         SimulationParams params;
         params.contactMethod = "projected_z_3d";
+        params.kc1 = kc1;
+        params.kc2 = kc2;
+        params.kc3 = kc3;
+        params.contactReferenceFrequencyHz = hz;
         ForceCalculator fc(dl.geom, dr.geom, modeL, modeR, dl.state, dr.state, params);
         fc.initialize();
         for (auto *field : {&fc.fxL, &fc.fyL, &fc.fzL, &fc.fxR, &fc.fyR, &fc.fzR})
@@ -220,6 +227,21 @@ int main() {
         auto previous = fc.prevFdisZR;
         auto gridBefore = fc.contactGrid();
         auto residual = fc.contact_force_residual;
+        double expectedMax = 0.0, expectedNormSquared = 0.0, maxXY = 0.0;
+        for (auto *field : {&fc.fdisXL, &fc.fdisYL, &fc.fdisXR, &fc.fdisYR})
+            for (const auto &row : *field)
+                for (double value : row)
+                    maxXY = std::max(maxXY, std::abs(value));
+        for (auto *field : {&fc.fdisXL, &fc.fdisYL, &fc.fdisZL, &fc.fdisXR, &fc.fdisYR, &fc.fdisZR})
+            for (const auto &row : *field)
+                for (double value : row) {
+                    expectedMax = std::max(expectedMax, std::abs(value));
+                    expectedNormSquared += value * value;
+                }
+        check(expectedMax > maxXY, "z component should dominate this residual test");
+        near(fc.max_force_diff, expectedMax);
+        near(residual, expectedMax / std::sqrt(expectedNormSquared));
+
         fc.projectLoadsToModes();
         double sumZ = 0;
         for (const auto &row : saved)
@@ -252,9 +274,16 @@ int main() {
         missing.geom.surfp[1][1] = -1;
         auto mr0 = evaluate(l, missing);
         check(mr0.summary.projectedArea < 6, "missing vertex bridged");
+        Fold empty(x, z, 0, 0, -.1);
+        for (auto &row : empty.geom.surfp)
+            std::fill(row.begin(), row.end(), -1);
+        throws([&] { evaluate(l, empty); }, "no valid candidate vertices");
         Fold bad(x, z, 0, 0, -0.1);
         bad.state.predictedDisp[4].uz = -1;
         throws([&] { evaluate(l, bad); }, "AP z reversal");
+        Fold nonfinite(x, z, 0, 0, -.1);
+        nonfinite.state.predictedDisp[4].uy = std::numeric_limits<double>::quiet_NaN();
+        throws([&] { evaluate(l, nonfinite); }, "nonfinite vertex");
         Fold vertical(x, z, 2000, 0, 0), verticalR(x, z, 2000, 0, -0.1, 0.2);
         throws([&] { evaluate(vertical, verticalR); }, "normal y below guard");
         Fold reversed(x, z, 0, 0, -0.1);
