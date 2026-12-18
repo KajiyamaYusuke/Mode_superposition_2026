@@ -15,6 +15,7 @@ struct ChannelSections {
     // Integral of the positive local gap cubed, ∫g_+^3 dz [mm^4].
     // It retains spanwise non-uniformity for the viscous flow resistance.
     std::vector<double> gapCubed;
+    std::vector<double> commonSpan; // common physical AP span [mm], for diagnostics
     std::vector<bool> valid;     // geometric cut succeeded (not a physical closure)
 
     // Sign converting yRight-yLeft to the initially open-gap orientation.

@@ -141,6 +141,7 @@ void ChannelSections::resize(const Geometry& left, const Geometry& right, int nS
     x.assign(nSections, 0.0);
     area.assign(nSections, std::numeric_limits<double>::quiet_NaN());
     gapCubed = area;
+    commonSpan.assign(nSections, 0.0);
     valid.assign(nSections, false);
     double meanInitialGap = 0.0;
     int count = 0;
@@ -162,7 +163,7 @@ void ChannelSectionBuilder::build(const Geometry& leftGeom, const State& leftSta
                                   ChannelSections& sections) const {
     const size_t count = sections.x.size();
     if (count < 3 || sections.area.size() != count || sections.gapCubed.size() != count
-        || sections.valid.size() != count) throw std::runtime_error("inconsistent channel arrays");
+        || sections.valid.size() != count || sections.commonSpan.size() != count) throw std::runtime_error("inconsistent channel arrays");
     const auto l = surfaceXRange(leftGeom, leftState);
     const auto r = surfaceXRange(rightGeom, rightState);
     // Intersect the two WHOLE surface x ranges, not all individual j ranges.
@@ -170,6 +171,7 @@ void ChannelSectionBuilder::build(const Geometry& leftGeom, const State& leftSta
     if (!std::isfinite(low) || !std::isfinite(high) || !(high > low))
         throw std::runtime_error("no finite common channel x range");
     std::fill(sections.valid.begin(), sections.valid.end(), false);
+    std::fill(sections.commonSpan.begin(), sections.commonSpan.end(), 0.0);
     std::fill(sections.area.begin(), sections.area.end(), std::numeric_limits<double>::quiet_NaN());
     std::fill(sections.gapCubed.begin(), sections.gapCubed.end(), std::numeric_limits<double>::quiet_NaN());
     for (size_t k = 0; k < count; ++k) {
@@ -186,6 +188,7 @@ void ChannelSectionBuilder::build(const Geometry& leftGeom, const State& leftSta
             sections.area[k] = integral.area;
             sections.gapCubed[k] = integral.cubed;
             sections.valid[k] = true;
+            sections.commonSpan[k] = integral.span;
         }
     }
 }

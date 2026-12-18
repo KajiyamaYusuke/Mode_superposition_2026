@@ -12,6 +12,7 @@
 #endif
 
 #include <string>
+#include <optional>
 #include <bits/stdc++.h>
 #include <iostream>
 #include "GlottalMethodOptions.h"
@@ -67,6 +68,13 @@ struct SimulationParams {
     int contactAPSections = 68;
     int contactGaussPoints = 3;
     bool initialGeometryOnly = false;
+    double initialOpeningAngleLeftDeg = 0.0;
+    double initialOpeningAngleRightDeg = 0.0;
+    std::string initialOpeningAnteriorEnd;
+    std::optional<double> initialOpeningPivotYMm, initialOpeningPivotZMm;
+    bool hasInitialOpening() const {
+        return initialOpeningAngleLeftDeg != 0.0 || initialOpeningAngleRightDeg != 0.0;
+    }
     double pressureRampTimeSec = 0.10;
     bool pressureRampTimeSecExplicit = false;
     // Optional subglottal driving-pressure schedule. Legacy runs remain unchanged.

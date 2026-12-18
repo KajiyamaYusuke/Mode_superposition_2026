@@ -1,10 +1,12 @@
 #include "ChannelSections.h"
 #include "ForceCalculator.h"
 #include "ProjectedZContact.h"
+#include "RigidOpening.h"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 
@@ -270,6 +272,60 @@ int main() {
                 kernel.evaluate(l.geom, l.state, closed.geom, closed.state, grid, kc1, kc2, kc3, hz, 3, temp);
             },
             "outside fixed grid");
+        // T11: one-time rigid coordinate and modal-vector rotation.
+        const double angle = 5 * std::acos(-1.0) / 180.0;
+        for (bool anteriorAtZMin : {true, false}) {
+            Fold left(x, {0, 7.5, 15}, 0, 0, 0), right(x, {0, 7.5, 15}, 0, 0, 0);
+            right.geom.connect = {{3, 4, 6}, {4, 6, 7}};
+            ModeData modes;
+            modes.nModes = 2;
+            modes.nPoints = right.geom.nPoints;
+            modes.modes = {std::vector<Displacement>(modes.nPoints, {1, 2, 3}),
+                           std::vector<Displacement>(modes.nPoints, {4, -2, 1})};
+            modes.frequencies = {100, 200};
+            modes.dampingRatios = {.06, .06};
+            std::ostringstream candidates;
+            const auto axis = findOpeningAxis(left.geom, right.geom, anteriorAtZMin, candidates);
+            near(axis.y, 0);
+            near(axis.z, anteriorAtZMin ? 0 : 15);
+            auto before = right.geom.points;
+            auto beforeModes = modes.modes;
+            rotateFold(right.geom, modes, axis, 0);
+            for (std::size_t n = 0; n < before.size(); ++n) {
+                check(before[n].x == right.geom.points[n].x && before[n].y == right.geom.points[n].y &&
+                          before[n].z == right.geom.points[n].z,
+                      "zero rotation changed coordinates");
+            }
+            const auto invariants = rotateFold(right.geom, modes, axis, anteriorAtZMin ? -5 : 5);
+            near(invariants.maxDistanceErrorMm, 0, 1e-10);
+            near(invariants.maxAreaErrorMm2, 0, 1e-10);
+            near(invariants.maxModeNormRelativeError, 0, 1e-12);
+            const int front = anteriorAtZMin ? 0 : 2, back = anteriorAtZMin ? 2 : 0;
+            near(right.geom.points[front].y, 0);
+            near(right.geom.points[front].z, axis.z);
+            near(right.geom.points[back].y, 15 * std::sin(angle), 1e-10);
+            for (int n = 0; n < right.geom.nPoints; ++n) {
+                near(right.geom.points[n].x, before[n].x);
+                auto a = modes.modes[0][n], b = modes.modes[1][n];
+                const auto &u = beforeModes[0][n];
+                const auto &v = beforeModes[1][n];
+                near(a.ux * b.ux + a.uy * b.uy + a.uz * b.uz, u.ux * v.ux + u.uy * v.uy + u.uz * v.uz);
+                const auto &p = right.geom.points[n];
+                right.state.predictedDisp[n] = {p.x, p.y, p.z};
+            }
+            check(modes.frequencies == std::vector<double>{100, 200}, "frequency changed");
+            check(modes.dampingRatios == std::vector<double>{.06, .06}, "damping changed");
+            right.state.disp = right.state.predictedDisp;
+            near(evaluate(left, right).summary.forceR.y, 0);
+            ChannelSections opened;
+            opened.resize(left.geom, right.geom, 50);
+            ChannelSectionBuilder{}.build(left.geom, left.state, right.geom, right.state, opened);
+            near(opened.area[25], .5 * 15 * 15 * std::sin(angle) * std::cos(angle), 1e-10);
+            near(opened.commonSpan[25], 15 * std::cos(angle), 1e-10);
+            ModeData noModes;
+            rotateFold(left.geom, noModes, axis, anteriorAtZMin ? 5 : -5);
+            near(left.geom.points[back].y, -15 * std::sin(angle), 1e-10);
+        }
         // T12: existing flow section integration is independent of contact.
         Fold fl(x, z, 0, 0, 0), fr(x, z, 0, 0.2, 0);
         ChannelSections sections;
@@ -281,7 +337,7 @@ int main() {
         sections.resize(fl.geom, fr.geom, 50);
         ChannelSectionBuilder{}.build(fl.geom, fl.state, fr.geom, fr.state, sections);
         near(sections.area[25], 2 * .4 / 2);
-        std::cout << "PASS T01–T10,T12\n";
+        std::cout << "PASS T01–T12\n";
     } catch (const std::exception &e) {
         std::cerr << e.what() << '\n';
         return 1;

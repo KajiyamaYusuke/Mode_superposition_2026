@@ -185,6 +185,11 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
                 else if (key == "contactmethod") contactMethod = toLower(rhs);
                 else if (key == "contactapsections") contactAPSections = parseIntStrict(rhs, key);
                 else if (key == "contactgausspoints") contactGaussPoints = parseIntStrict(rhs, key);
+                else if (key == "initialopeningangleleftdeg") initialOpeningAngleLeftDeg = parseDoubleStrict(rhs,key);
+                else if (key == "initialopeninganglerightdeg") initialOpeningAngleRightDeg = parseDoubleStrict(rhs,key);
+                else if (key == "initialopeninganteriorend") initialOpeningAnteriorEnd = toLower(rhs);
+                else if (key == "initialopeningpivotymm") initialOpeningPivotYMm = parseDoubleStrict(rhs,key);
+                else if (key == "initialopeningpivotzmm") initialOpeningPivotZMm = parseDoubleStrict(rhs,key);
                 else if (key == "initialgeometryonly") {
                     const int enabled = parseIntStrict(rhs, key);
                     if (enabled != 0 && enabled != 1)
@@ -262,6 +267,26 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
 }
 
 bool SimulationParams::validate(std::string& err) const {
+    const auto validAngle = [](double angle) {
+        return std::isfinite(angle) && angle >= 0.0 && angle < 90.0;
+    };
+    if (!validAngle(initialOpeningAngleLeftDeg) || !validAngle(initialOpeningAngleRightDeg)) {
+        err = "initial opening angles must be finite and in [0,90) degrees"; return false;
+    }
+    if ((!initialOpeningAnteriorEnd.empty() || hasInitialOpening()) &&
+        initialOpeningAnteriorEnd != "z_min" && initialOpeningAnteriorEnd != "z_max") {
+        err = "initialOpeningAnteriorEnd must be z_min or z_max for nonzero opening"; return false;
+    }
+    if (initialOpeningPivotYMm.has_value() != initialOpeningPivotZMm.has_value() ||
+        (initialOpeningPivotYMm && (!std::isfinite(*initialOpeningPivotYMm) || !std::isfinite(*initialOpeningPivotZMm)))) {
+        err = "specify both finite initial opening pivot coordinates"; return false;
+    }
+    if (hasInitialOpening() && (initialGapMm < 0.0 || glottalMethods.any())) {
+        err = "initial opening requires nonnegative initialGapMm and modern glottal methods"; return false;
+    }
+    if (hasInitialOpening() && contactMethod == "legacy_same_j" && !initialGeometryOnly) {
+        err = "nonzero initial opening requires projected_z_3d for time integration"; return false;
+    }
     if (contactMethod != "legacy_same_j" && contactMethod != "projected_z_3d") {
         err = "unknown contactMethod"; return false;
     }
@@ -491,6 +516,12 @@ void SimulationParams::print(std::ostream& os) const {
     os << "  contactAPSections = " << contactAPSections << "\n";
     os << "  contactGaussPoints = " << contactGaussPoints << "\n";
     os << "  initialGeometryOnly = " << initialGeometryOnly << "\n";
+    os << "  initialOpeningAngleLeftDeg = " << initialOpeningAngleLeftDeg << "\n";
+    os << "  initialOpeningAngleRightDeg = " << initialOpeningAngleRightDeg << "\n";
+    os << "  initialOpeningAnteriorEnd = " << initialOpeningAnteriorEnd << "\n";
+    if (initialOpeningPivotYMm && initialOpeningPivotZMm)
+        os << "  initialOpeningPivotYMm = " << *initialOpeningPivotYMm
+           << ", initialOpeningPivotZMm = " << *initialOpeningPivotZMm << "\n";
     os << "  initialGapMm = " << initialGapMm << " [mm]\n";
     os << "  pressureProfile = " << pressureProfile << "\n";
     if (pressureProfile != "legacy_cosine") {

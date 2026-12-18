@@ -26,6 +26,7 @@ add_executable(simulation
     src/simulation/simulation.cpp
     src/simulation/readParams.cpp
     src/structure/geometry.cpp
+    src/structure/rigidOpening.cpp
     src/structure/modedata.cpp
     src/structure/state.cpp
     src/structure/rungeStep.cpp

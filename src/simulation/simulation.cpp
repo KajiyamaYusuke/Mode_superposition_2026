@@ -2,6 +2,7 @@
 #define _USE_MATH_DEFINES
 #include "Simulation.h"
 #include "LipRadiation.h"
+#include "RigidOpening.h"
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
 #include "KanayaDiagnostics.h"
 #endif
@@ -41,15 +42,35 @@ void writeContactSummary(std::ostream& out, const ContactSummary& q) {
         << q.missing << ',' << q.zeroWidth << ',' << q.interpolationMs << ',' << q.searchMs << ','
         << q.integrationMs << ',' << q.scatterMs << ',' << q.totalMs;
 }
-void writeSurface(std::ostream& out, const Geometry& geometry, const State& state, char side) {
+template <typename Position>
+void writeSurfaceRows(std::ostream& out, const Geometry& geometry, char side, Position position) {
     for (int i = 0; i < geometry.nxsup; ++i) {
         for (int j = 0; j < geometry.nsurfz; ++j) {
             const int id = geometry.surfp[i][j];
             if (id < 0) continue;
-            const auto& p = state.predictedDisp[id];
-            out << side << ',' << i << ',' << j << ',' << id << ',' << p.ux << ',' << p.uy << ',' << p.uz << '\n';
+            const Point p = position(id);
+            out << side << ',' << i << ',' << j << ',' << id << ',' << p.x << ',' << p.y << ',' << p.z << '\n';
         }
     }
+}
+void writeSurface(std::ostream& out, const Geometry& geometry, const State& state, char side) {
+    writeSurfaceRows(out, geometry, side, [&](int id) {
+        const auto& p = state.predictedDisp[id];
+        return Point{p.ux,p.uy,p.uz};
+    });
+}
+void writeReferenceSurface(std::ostream& out, const Geometry& geometry, char side) {
+    writeSurfaceRows(out, geometry, side, [&](int id) { return geometry.points[id]; });
+}
+double minimumPairedEndGap(const Geometry& left, const Geometry& right, bool atZMin) {
+    const int jl = atZMin ? 0 : left.nsurfz-1;
+    const int jr = atZMin ? 0 : right.nsurfz-1;
+    double gap = std::numeric_limits<double>::infinity();
+    for (int i=1; i<std::min(left.nxsup,right.nxsup); ++i) {
+        int l=left.surfp[i][jl],r=right.surfp[i][jr];
+        if (l>=0 && r>=0) gap=std::min(gap,right.points[r].y-left.points[l].y);
+    }
+    return gap;
 }
 }
 
@@ -118,7 +139,11 @@ void Simulation::initialize(const fs::path &parameterFile) {
              << "contact_ap_sections = " << params.contactAPSections << '\n'
              << "contact_gauss_points = " << params.contactGaussPoints << '\n'
              << "contact_min_normal_y = " << ProjectedZContact::minNormalY << '\n'
-             << "initial_geometry_only = " << params.initialGeometryOnly << '\n';
+             << "initial_geometry_only = " << params.initialGeometryOnly << '\n'
+             << "initial_opening_left_deg = " << params.initialOpeningAngleLeftDeg << '\n'
+             << "initial_opening_right_deg = " << params.initialOpeningAngleRightDeg << '\n'
+             << "initial_opening_total_deg = " << params.initialOpeningAngleLeftDeg+params.initialOpeningAngleRightDeg << '\n'
+             << "initial_opening_anterior_end = " << params.initialOpeningAnteriorEnd << '\n';
     manifest << "parameter_file = " << absoluteParameterFile << "\n"
              << "nstep = " << params.nstep << "\n"
              << "dt_s = " << params.dt << "\n"
@@ -292,6 +317,47 @@ void Simulation::initialize(const fs::path &parameterFile) {
     std::cout << "[Simulation] Initial minimum gap: " << minimumGapMm << " mm -> "
               << targetInitialGapMm << " mm\n";
 
+    if (params.hasInitialOpening()) {
+        if (gapSign != 1.0)
+            throw std::runtime_error("Rigid opening requires yRight >= yLeft initial orientation");
+        const bool anteriorAtZMin = params.initialOpeningAnteriorEnd == "z_min";
+        const double sign = anteriorAtZMin ? 1.0 : -1.0;
+        const double signedLeft = sign * params.initialOpeningAngleLeftDeg;
+        const double signedRight = -sign * params.initialOpeningAngleRightDeg;
+        std::optional<OpeningAxis> explicitAxis;
+        if (params.initialOpeningPivotYMm)
+            explicitAxis=OpeningAxis{*params.initialOpeningPivotYMm,*params.initialOpeningPivotZMm};
+        std::ofstream candidates(runDir / "csv" / "initial_opening_axis_candidates.csv");
+        candidates << std::setprecision(17);
+        const OpeningAxis axis = findOpeningAxis(geomL,geomR,anteriorAtZMin,candidates,explicitAxis);
+        const double beforeAnterior=minimumPairedEndGap(geomL,geomR,anteriorAtZMin);
+        const double beforePosterior=minimumPairedEndGap(geomL,geomR,!anteriorAtZMin);
+        if (params.initialGeometryOnly) {
+            std::ofstream before(runDir / "csv" / "initial_surface_before_rotation.csv");
+            before << std::setprecision(17) << "side,i,j,node_id,x_mm,y_mm,z_mm\n";
+            writeReferenceSurface(before,geomL,'L');
+            writeReferenceSurface(before,geomR,'R');
+        }
+        const OpeningInvariants left = rotateFold(geomL,mdataL,axis,signedLeft);
+        const OpeningInvariants right = rotateFold(geomR,mdataR,axis,signedRight);
+        manifest << std::setprecision(17)
+                 << "initial_opening_pivot_source = " << (explicitAxis ? "explicit" : "paired_anterior_nearest") << '\n'
+                 << "initial_opening_pivot_y_mm = " << axis.y << '\n'
+                 << "initial_opening_pivot_z_mm = " << axis.z << '\n'
+                 << "initial_opening_signed_left_deg = " << signedLeft << '\n'
+                 << "initial_opening_signed_right_deg = " << signedRight << '\n'
+                 << "initial_opening_anterior_gap_before_mm = " << beforeAnterior << '\n'
+                 << "initial_opening_posterior_gap_before_mm = " << beforePosterior << '\n'
+                 << "initial_opening_anterior_paired_gap_after_mm = " << minimumPairedEndGap(geomL,geomR,anteriorAtZMin) << '\n'
+                 << "initial_opening_posterior_paired_gap_after_mm = " << minimumPairedEndGap(geomL,geomR,!anteriorAtZMin) << '\n'
+                 << "initial_opening_max_distance_error_mm = " << std::max(left.maxDistanceErrorMm,right.maxDistanceErrorMm) << '\n'
+                 << "initial_opening_max_area_error_mm2 = " << std::max(left.maxAreaErrorMm2,right.maxAreaErrorMm2) << '\n'
+                 << "initial_opening_max_mode_norm_squared_relative_error = "
+                 << std::max(left.maxModeNormRelativeError,right.maxModeNormRelativeError) << '\n';
+        std::cout << "[Simulation] Opening axis (y,z) = (" << axis.y << ',' << axis.z
+                  << ") mm, signed angles L/R = " << signedLeft << '/' << signedRight << " deg\n";
+    }
+
     stateL.initialize(geomL.nPoints, mdataL.nModes, params.nstep, geomL);
     stateR.initialize(geomR.nPoints, mdataR.nModes, params.nstep, geomR);
 
@@ -346,26 +412,33 @@ void Simulation::run() {
     if (params.initialGeometryOnly) {
         stateL.predictedDisp = stateL.disp;
         stateR.predictedDisp = stateR.disp;
-        fCalc.updateChannelSections();
-        fCalc.applyContactLoads(0, 1, true);
         std::ofstream surface(runDir / "csv" / "initial_surface.csv");
         surface << std::setprecision(17) << "side,i,j,node_id,x_mm,y_mm,z_mm\n";
         writeSurface(surface, geomL, stateL, 'L');
         writeSurface(surface, geomR, stateR, 'R');
+        surface.close();
+        fCalc.updateChannelSections();
+        fCalc.applyContactLoads(0, 1, true);
         std::ofstream sections(runDir / "csv" / "initial_channel_sections.csv");
-        sections << std::setprecision(17) << "section_id,x_mm,area_mm2,gap_cubed_mm4,valid\n";
+        sections << std::setprecision(17) << "section_id,x_mm,area_mm2,gap_cubed_mm4,valid,common_span_mm\n";
         const auto& channel = fCalc.channelSections();
         for (std::size_t i = 0; i < channel.x.size(); ++i)
             sections << i << ',' << channel.x[i] << ',' << channel.area[i] << ','
-                     << channel.gapCubed[i] << ',' << channel.valid[i] << '\n';
+                     << channel.gapCubed[i] << ',' << channel.valid[i] << ',' << channel.commonSpan[i] << '\n';
         std::ofstream stats(runDir / "csv" / "initial_contact.csv");
-        stats << std::setprecision(17) << "M,";
-        writeContactSummaryHeader(stats); stats << '\n' << params.contactAPSections << ',';
+        ContactZGrid grid;
+        if (params.contactMethod == "projected_z_3d")
+            grid = ProjectedZContact::makeGrid(geomL,stateL,geomR,stateR,params.contactAPSections);
+        stats << std::setprecision(17) << "M,grid_low_mm,grid_high_mm,dz_mm,";
+        writeContactSummaryHeader(stats);
+        stats << '\n' << params.contactAPSections << ',' << grid.low << ',' << grid.high << ',' << grid.dz << ',';
         writeContactSummary(stats, fCalc.contactSummary(true)); stats << '\n';
         std::ofstream patches(runDir / "csv" / "initial_contact_patches.csv");
         patches << std::setprecision(17) << "z_mm,x0_mm,x1_mm\n";
         for (const auto& patch : fCalc.contactPatches())
             patches << patch.z << ',' << patch.x0 << ',' << patch.x1 << '\n';
+        if (params.hasInitialOpening() || params.writeDeformationVtu)
+            writeVTKCombined(0,geomL,stateL,geomR,stateR,vtuResultDir.string(),1);
         return;
     }
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
