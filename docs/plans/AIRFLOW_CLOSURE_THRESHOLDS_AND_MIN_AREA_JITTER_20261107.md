@@ -19,8 +19,8 @@
 ### 1.1 既知の対象と時間窓
 
 - 両条件：`Ps=900 Pa`、`solver dt=1e−5 s`、流量`step stride=5`（20 kHz）、解析窓`[0.50,1.00) s`。
-- 流量r0p25：`analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat`。既知SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`。
-- 流量r0p30：`analysis_runs/manual_run_archive/r0p30_P900_20261104T071153_3b5765f4/snapshot/dat/airflow_vt.dat`。既知SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`。
+- 流量r0p25：`analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat`。既知SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`。
+- 流量r0p30：`analysis_runs/manual_run_archive/r0p30_P900/snapshot/dat/airflow_vt.dat`。既知SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`。
 - **最小断面積の入力`area.dat`（または現行出力名）は実ファイル・列構造を現物で確認**：`snapshot/dat/`以下、既存の`calcArea` / `output`出力、ヘッダ/単位/step番号/複数面積列/欠測値を調査。**`Amin`を「最小断面積」以外の総面積/平均面積で代用しない**。column index/nameが不明なら明示的CLIで選べるようにし、検証なしに推測で数値を作らない。
 - 時刻変換は各データの**`t=step×dt`**を使用し、ファイルごとのstrideを実測。流量と面積が同じサンプリング間隔とは限らない。片方をもう片方の時間点に無理に再サンプルせず、**イベントは元の時刻系で算出**してから比較する。タイムオフセットがあれば検証して明記。
 - `r0p25`、`r0p30`の`Ug`と`Amin`が**同一run**由来かmanifest/hash/step分布で確認。もし`Amin`が見つからなければ、流量3閾値を先に完成させ、面積系は`MISSING_INPUT`とし、後で`--area-input`を渡して再実行可能にする。**ソルバ再実行はしない**。
@@ -178,7 +178,7 @@ T_i^{\theta} = t^{\theta}_{i+1}-t^{\theta}_{i}
 
 ~~~bash
 python3 tools/analyze_airflow_metrics.py \
-  --input "analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat" \
+  --input "analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat" \
   --area-input "/path/to/real/area.dat" \
   --dt 1e-5 --start 0.50 --end 1.00 --case-id r0p25 \
   --tracking-method closure-threshold-and-area \

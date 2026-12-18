@@ -4,7 +4,7 @@
 # number of points along z-axis(nsurfz)
 18
 # number of step nstep
-50000
+100000
 # output interval nwrite
 20
 # time step for time integration dt
@@ -30,7 +30,7 @@ result
 # kind of external force (iforce)
 0
 # subglottal pressure Ps (Pa)
-1000
+800
 # air density (kg/m3)
 1.13
 # air viscousity (Pa s)
@@ -58,10 +58,10 @@ result
 vocalTractLengthM = 0.175
 
 # Fold-specific input files. Relative paths are based on this param file.
-leftFrequencyFile = M5_test/M5_freq_T3_d2_b4c3.txt
-rightFrequencyFile = M5_test/M5_freq_T3_d2_b20c3.txt
-leftModeFile = M5_test/M5_mode_T3_b4c3.vtu
-rightModeFile = M5_test/M5_mode_T3_b20c3.vtu
+leftFrequencyFile = M5_test/M5_freq_T3_d2_b12c3.txt
+rightFrequencyFile = M5_test/M5_freq_T3_d2_b6c3.txt
+leftModeFile = M5_test/M5_mode_T3_b12c3.vtu
+rightModeFile = M5_test/M5_mode_T3_b6c3.vtu
 leftSurfaceNasFile = M5_test/M5_surface_T3_d2.nas
 rightSurfaceNasFile = M5_test/M5_surface_T3_d2.nas
 
@@ -78,4 +78,5 @@ rightSurfaceNasFile = M5_test/M5_surface_T3_d2.nas
 
 
 # Optional, zero-based VTU point IDs separated by whitespace or commas:
+writeDeformationVtu = 0
 

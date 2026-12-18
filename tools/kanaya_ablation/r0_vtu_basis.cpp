@@ -1,6 +1,6 @@
 // Geometry preparation only. Reuse unchanged production initialization,
 // mode normalization/mirroring and section rules; never call Simulation::run.
-#include "../../src/fluid/channelSections.cpp"
+#include "ChannelSections.h"
 #include "Simulation.h"
 #include "SeparationSelection.h"
 #include <array>

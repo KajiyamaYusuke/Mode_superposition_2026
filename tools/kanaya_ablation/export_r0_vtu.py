@@ -192,8 +192,9 @@ def prepare(output, inputs):
     work.mkdir()
     # Link the already-built unchanged production objects. Do not rebuild or
     # modify the existing build tree, CMake files or simulation executable.
-    words = shlex.split((BUILD / "CMakeFiles/kanaya_section_replay.dir/link.txt").read_text())
-    objects = [BUILD / word for word in words if word.endswith(".o") and "/src/" in word]
+    words = shlex.split((BUILD / "CMakeFiles/simulation.dir/link.txt").read_text())
+    objects = [BUILD / word for word in words
+               if word.endswith(".o") and "/src/" in word and not word.endswith("/src/main.cpp.o")]
     includes = [ROOT / "include" / folder for folder in ["", "simulation", "structure", "fluid", "forces", "diagnostics"]]
     command = [words[0], "-O3", "-std=gnu++17", "-fiopenmp", "-DENABLE_KANAYA_DIAGNOSTICS"]
     command += [f"-I{p}" for p in includes]

@@ -1,6 +1,10 @@
 
 #define _USE_MATH_DEFINES
 #include "Simulation.h"
+#include "LipRadiation.h"
+#ifdef ENABLE_CUDA_MODE2UF
+#include "CudaMode2uf.h"
+#endif
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
 #include "KanayaDiagnostics.h"
 #endif
@@ -18,6 +22,7 @@
 #include <filesystem>
 #include <utility>
 #include <cstdlib>
+#include <optional>
 
 Simulation::Simulation() : fCalc(geomL, geomR, mdataL, mdataR, stateL, stateR, params) {
 }
@@ -79,6 +84,11 @@ void Simulation::initialize(const fs::path &parameterFile) {
     fs::copy_file(absoluteParameterFile, runDir / "txt" / "params_used.txt",
                   fs::copy_options::overwrite_existing);
     std::ofstream manifest(runDir / "txt" / "manifest.txt");
+#ifdef ENABLE_CUDA_MODE2UF
+    manifest << "mode2uf_full_backend = cuda_cublas\n";
+#else
+    manifest << "mode2uf_full_backend = cpu\n";
+#endif
     manifest << "parameter_file = " << absoluteParameterFile << "\n"
              << "nstep = " << params.nstep << "\n"
              << "dt_s = " << params.dt << "\n"
@@ -283,11 +293,31 @@ void Simulation::initialize(const fs::path &parameterFile) {
         acousticCoefficients << coefficientNames[i] << ',' << values[i] << ','
                              << coefficientUnits[i] << '\n';
     }
+    const auto& flow = fCalc.diagnosticFlow();
+    const bool radiationActive = params.radiationOutputEnabled && flow.hasLipFlow();
+    manifest << "radiation_output_enabled = " << params.radiationOutputEnabled << '\n'
+             << "radiation_output_active = " << radiationActive << '\n'
+             << "radiation_model = compact_free_space_monopole\n"
+             << "radiation_distance_m = " << params.radiationDistanceM << '\n'
+             << "radiation_density_kg_m3 = " << params.rho << '\n'
+             << "radiation_dt_s = " << params.dt << '\n'
+             << "radiation_sample_rate_hz = " << std::round(1.0 / params.dt) << '\n'
+             << "radiation_difference = backward\n"
+             << "radiation_propagation_delay = omitted\n"
+             << "radiation_time_reference = t_n_fluid_update\n";
+    if (radiationActive) {
+        manifest << "radiation_initial_lip_flow_m3_s = " << flow.downstreamFlow().back() << '\n';
+    }
 
     std::cout << "[Simulation] Initialization complete." << std::endl;
 }
 
 void Simulation::run() {
+#ifdef ENABLE_CUDA_MODE2UF
+    CudaMode2uf cudaMode2uf(mdataL, mdataR);
+    const char* validationFlag = std::getenv("SIMULATION_VALIDATE_CUDA_MODE2UF");
+    const bool validateCudaMode2uf = validationFlag && std::string(validationFlag) == "1";
+#endif
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     KanayaDiagnostics kanaya(*this);
 #endif
@@ -296,7 +326,8 @@ void Simulation::run() {
     double time_calcArea = 0.0;
     double time_calcForce = 0.0;
     double time_f2mode = 0.0;
-    double time_mode2uf = 0.0;
+    double time_mode2uf_full = 0.0;
+    double time_mode2uf_surface = 0.0;
     double time_calcDis = 0.0;
     double time_output = 0.0;
 
@@ -419,6 +450,25 @@ void Simulation::run() {
 
     std::vector<double> soundSignal;
     soundSignal.reserve(params.nstep);
+
+    const auto& acousticFlow = fCalc.diagnosticFlow();
+    std::optional<LipRadiation> radiation;
+    std::ofstream radiationCsv;
+    std::vector<double> lipFlowSignal, radiatedSoundSignal;
+    if (params.radiationOutputEnabled) {
+        if (acousticFlow.hasLipFlow()) {
+            radiation.emplace(params.rho, params.radiationDistanceM, params.dt,
+                              acousticFlow.downstreamFlow().back());
+            radiationCsv.open(runDir / "csv" / "radiation_acoustics.csv");
+            if (!radiationCsv) throw std::runtime_error("Cannot open radiation_acoustics.csv");
+            radiationCsv << "step,time_s,glottal_flow_m3_s,lip_flow_m3_s,lip_flow_derivative_m3_s2,"
+                            "outlet_pressure_Pa,radiated_pressure_Pa\n" << std::setprecision(17);
+            lipFlowSignal.reserve(params.nstep);
+            radiatedSoundSignal.reserve(params.nstep);
+        } else {
+            std::cerr << "[Radiation] WARNING: no active vocal-tract lip flow; radiation output disabled.\n";
+        }
+    }
 
     //writeVTKCombined(num, geomL, stateL, geomR, stateR, "../result", 1);
     //num++;
@@ -587,7 +637,7 @@ void Simulation::run() {
                 stateL.mode2ufSurface(geomL, mdataL, n + 1);
                 stateR.mode2ufSurface(geomR, mdataR, n + 1);
                 auto t1 = now();
-                time_mode2uf += elapsed_ms(t0, t1);
+                time_mode2uf_surface += elapsed_ms(t0, t1);
             }
             total_mode2uf_calls += 2;
 
@@ -645,11 +695,20 @@ void Simulation::run() {
         }
         {
             auto t0 = now();
+#ifdef ENABLE_CUDA_MODE2UF
+            cudaMode2uf.reconstruct(geomL, stateL, geomR, stateR, n + 1);
+#else
             stateL.mode2uf(geomL, mdataL, n + 1);
             stateR.mode2uf(geomR, mdataR, n + 1);
+#endif
             auto t1 = now();
-            time_mode2uf += elapsed_ms(t0, t1);
+            time_mode2uf_full += elapsed_ms(t0, t1);
         }
+#ifdef ENABLE_CUDA_MODE2UF
+        if (validateCudaMode2uf) {
+            cudaMode2uf.compareWithCpu(geomL, mdataL, stateL, geomR, mdataR, stateR, n + 1);
+        }
+#endif
         total_mode2uf_calls += 2;
 
         fCalc.applyContactLoads(n, icont_used_this_step + 1, true);
@@ -683,24 +742,47 @@ void Simulation::run() {
         // The acoustic sample belongs to the same t_n fluid update as the
         // other scalar outputs above.
         soundSignal.push_back(fCalc.outletPressure());
+        if (radiation) {
+            // The acoustic state is updated once by applyFluidLoads and is
+            // unchanged throughout the subsequent contact iterations.
+            const double lipFlow = acousticFlow.downstreamFlow().back();
+            const auto sample = radiation->update(lipFlow);
+            if (!std::isfinite(sample.flowDerivative) || !std::isfinite(sample.pressure)) {
+                throw std::runtime_error("Nonfinite radiation sample at step " + std::to_string(n));
+            }
+            lipFlowSignal.push_back(lipFlow);
+            radiatedSoundSignal.push_back(sample.pressure);
+            radiationCsv << n << ',' << t << ',' << acousticFlow.flowRate() << ',' << lipFlow << ','
+                         << sample.flowDerivative << ',' << soundSignal.back() << ',' << sample.pressure << '\n';
+        }
         auto t1 = now();
         time_output += elapsed_ms(t0, t1);
     }
     WavWriter::save(soundSignal, params.dt, (runDir / "wav" / "test_sound.wav").string());
+    if (radiation) {
+        radiationCsv.close();
+        if (!radiationCsv) throw std::runtime_error("Failed to write radiation_acoustics.csv");
+        WavWriter::save(lipFlowSignal, params.dt, (runDir / "wav" / "lip_flow.wav").string());
+        WavWriter::save(radiatedSoundSignal, params.dt, (runDir / "wav" / "radiated_sound.wav").string());
+    }
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     kanaya.finish();
+#endif
+#ifdef ENABLE_CUDA_MODE2UF
+    if (validateCudaMode2uf) cudaMode2uf.printComparison(std::cout);
 #endif
 
     std::cout << "\n=== Timing Summary ===\n";
     std::cout << "calcArea  : " << time_calcArea << " ms\n";
     std::cout << "calcForce : " << time_calcForce << " ms\n";
     std::cout << "f2mode    : " << time_f2mode << " ms\n";
-    std::cout << "mode2uf   : " << time_mode2uf << " ms\n";
+    std::cout << "mode2uf_full    : " << time_mode2uf_full << " ms\n";
+    std::cout << "mode2uf_surface : " << time_mode2uf_surface << " ms\n";
     std::cout << "calcDis   : " << time_calcDis << " ms\n";
     std::cout << "output    : " << time_output << " ms\n";
     std::cout << "for all   : "
-              << (time_calcArea + time_calcDis + time_calcForce + time_f2mode + time_mode2uf +
-                  time_output) /
+              << (time_calcArea + time_calcDis + time_calcForce + time_f2mode + time_mode2uf_full +
+                  time_mode2uf_surface + time_output) /
                          60000
               << " min\n";
 

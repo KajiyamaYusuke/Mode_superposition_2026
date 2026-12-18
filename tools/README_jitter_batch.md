@@ -118,8 +118,8 @@ ACF境界診断も採否ゲートには使いません。Cを新しい主解析�
 
 ```csv
 case_id,flow_path,run_path,area_path,stiffness_ratio,pressure_pa,label,dt_s,start_s,end_s,notes
-r0p25,analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat,,,0.25,900,r=0.25,1e-5,0.50,1.00,reference
-r0p30,,analysis_runs/manual_run_archive/r0p30_P900_20261104T071153_3b5765f4/snapshot,,0.30,900,r=0.30,1e-5,0.50,1.00,reference
+r0p25,analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat,,,0.25,900,r=0.25,1e-5,0.50,1.00,reference
+r0p30,,analysis_runs/manual_run_archive/r0p30_P900/snapshot,,0.30,900,r=0.30,1e-5,0.50,1.00,reference
 ```
 
 | 列 | 指定方法 |

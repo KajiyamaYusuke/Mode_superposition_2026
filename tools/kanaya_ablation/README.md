@@ -65,7 +65,7 @@ rebuilding it afterwards would invalidate that reference.
 The complete workflow is intentionally gated and staged:
 
 1. `run_matrix.py prepare`, then `run_matrix.py baseline-build`, before edits.
-2. Implement; `run_matrix.py build`; `validate.py fixed`, `parser`, `modern`,
+2. Implement; `run_matrix.py build`; `validate.py parser`, `modern`,
    `open-modern` (the regression cases must first have been generated).
 3. `benchmark.py`, then `benchmark_extended.py`: same 2000-step conditions,
    single-job and concurrent-job measurements, nonoversubscribed affinity,
@@ -96,8 +96,8 @@ coordinates within 32 machine epsilons of the pressure endpoint use the
 upstream endpoint pressure. This is a floating-point equality tie rule, not
 a physical smoothing length. A one-ulp endpoint test and a point 1e-10 mm
 downstream guard the distinction. The failed pre-fix R6 attempt is excluded
-from physical conclusions. `validate.py boundary` rechecks the user-source
-oracle and modern/all-legacy coupled invariance after this hybrid-only fix.
+from physical conclusions. The original fixed-shape, mapping and boundary
+validation commands are available in the promotion commit `be5563e`.
 
 Machine-specific results are in `output/kanaya_ablation/comparison_report.md`;
 generated runs and figures are ignored by Git.

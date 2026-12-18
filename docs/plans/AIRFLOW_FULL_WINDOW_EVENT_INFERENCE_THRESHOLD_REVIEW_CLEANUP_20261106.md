@@ -11,8 +11,8 @@
 1. `pwd`、`git status --short`、`git branch --show-current`、`AGENTS.md`を確認。ユーザーの未コミット差分と、過去にCodexが実装した`analyze_airflow_metrics.py`の実体を確認。**GitHub main側の旧版でローカルの現行版を上書きしない**。
 2. 最新の`report(9).md`または対応する既存解析結果、`docs/plans/AIRFLOW_REANCHOR_FULL_WINDOW_MANUAL_VALIDATION_20261105.md`、`docs/plans/SYMMETRIC_AIRFLOW_JITTER_RAP_PPQ5_CPP_SINGLE_FILE_QC_20261105.md`、`summary.json`、`periods.csv`、`metric_terms_v2.csv`、`reanchor_candidate_states.csv`、`manual_review_index.csv`を確認。
 3. 対象は900 Pa、`[0.50,1.00) s`、`dt=1e−5 s`、step stride 5、20 kHz。ユーザーの既存データは**計算を回さず後処理のみ**。パスは手元の現物を再確認し、SHA256とともに固定する。
-   - `r0p25`：`analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat`、既知SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`。
-   - `r0p30`：`analysis_runs/manual_run_archive/r0p30_P900_20261104T071153_3b5765f4/snapshot/dat/airflow_vt.dat`、既知SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`。
+   - `r0p25`：`analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat`、既知SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`。
+   - `r0p30`：`analysis_runs/manual_run_archive/r0p30_P900/snapshot/dat/airflow_vt.dat`、既知SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`。
    - 実パスがない場合、近い名前の別ケースを勝手に代入しない。ユーザーがCLIで`--input`を指定できるようにする。
 4. **改修前のbaselineをJSON/CSVで保存**し、改修前の`legacy`および`recover-rejected`が再現できるよう保持する。
 

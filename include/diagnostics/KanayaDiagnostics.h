@@ -23,6 +23,12 @@ public:
     static void contact(int j, double x, double z, double penetrationM,
                         double fxL, double fyL, double fxR, double fyR,
                         bool excluded);
+    static void contactComponents(int j, int iL, int iR, double sL, double sR,
+                                  double x, double z, double penetrationM,
+                                  double penetrationRateMPerS,
+                                  double pressureSpringPa, double pressureDampPa,
+                                  double pressureAppliedPa, double areaM2,
+                                  double normalX, double normalY, bool excluded);
     static void coefficients(double lg, double rv, double rk, bool active);
     static double openingForce(double gapSign, bool left, double fy);
     static double scaledResidual(double difference, double scale,

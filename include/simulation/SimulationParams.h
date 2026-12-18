@@ -22,6 +22,8 @@ struct SimulationParams {
     SimulationParams() = default;
     GlottalMethodOptions glottalMethods;
     bool writeDeformationVtu = true;
+    bool radiationOutputEnabled = false;
+    double radiationDistanceM = 0.30;
     std::string upstreamAcousticProfile = "modern";
 
     // --- 数値パラメータ ---

@@ -29,6 +29,8 @@ public:
     const std::vector<double>& downstreamPressure() const { return Pd_; }
     const std::vector<double>& upstreamFlow() const { return Uu_; }
     const std::vector<double>& downstreamFlow() const { return Ud_; }
+    // A physical lip outlet exists only when the vocal-tract flow model runs.
+    bool hasLipFlow() const { return hasVocalTract_ && sp_->iforce == 0 && !Ud_.empty(); }
     // Lui,Cui,Lu,Cu,R2,La,Ca,Lr,Rr, all in SI circuit units.
     std::array<double,9> acousticCoefficients() const {
         return {Lui_,Cui_,Lu_,Cu_,R2_,La_,Ca_,Lr_,Rr_};

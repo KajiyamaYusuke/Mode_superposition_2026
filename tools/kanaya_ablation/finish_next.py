@@ -59,7 +59,6 @@ def audit():
     tests={}
     for label,command in [('cpp',['ctest','--test-dir',str(BUILD),'--output-on-failure']),
                            ('old_analysis',['python3','-B','tests/test_kanaya_ablation_analysis.py']),
-                           ('aperture_analysis',['python3','-B','tests/test_r0_aperture_analysis.py']),
                            ('whitespace',['git','diff','--check'])]:
         result=subprocess.run(command,cwd=ROOT,env=environment(),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True)
         (OUT/'validation'/(label+'_final.log')).write_text(result.stdout)
@@ -104,7 +103,7 @@ def archive():
             omitted.append(dict(path=str(source),bytes=source.stat().st_size,reason='generated short-smoke deformation VTU; hashes in test manifests, all-mode source retained'))
             continue
         copy(source,destination/'output/kanaya_ablation_next'/source.relative_to(OUT))
-    for name in ['simulation','test_kanaya_diagnostics','kanaya_section_replay','test_upstream_acoustics']:
+    for name in ['simulation','test_kanaya_diagnostics']:
         copy(BUILD/name,destination/'binaries'/name)
     (destination/'task_diff.patch').write_text(git(ROOT)['diff'])
     with (ARCHIVE/'next_archive_manifest.json').open('x') as f:

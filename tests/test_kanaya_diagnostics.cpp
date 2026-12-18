@@ -26,9 +26,6 @@ int main(int argc,char** argv) {
         std::vector<double> pairs;for(int j=0;j<int(s.fCalc.contactPairCache.size());++j)for(auto p:s.fCalc.contactPairCache[j]){pairs.push_back(j);pairs.push_back(p.first);pairs.push_back(p.second);}write("contact_candidate_cache",pairs);
         if(!trace)return 1;return 0;
     }
-#ifndef ENABLE_KANAYA_DIAGNOSTICS
-    return 2;
-#else
     if(argc!=2)return 2;
     for(double sign:{-1.0,1.0})for(bool left:{true,false}) {
         double outward=sign*(left?-1:1);
@@ -106,5 +103,4 @@ int main(int argc,char** argv) {
     std::string componentJson((std::istreambuf_iterator<char>(componentMeta)),{});
     expect(componentJson.find("\"shape\": [3,2,1,2]")!=std::string::npos);
     std::cout<<"PASS constant geometry, mirrored +/- pressure, actual nodal/modal work, mixed/spring-only/damp-only split, s=0/0.5/1 distribution, final-iterate replacement, excluded/diagnostic-only isolation, sign reversal, tolerance rejection, final-only exclusion\n";
-#endif
 }

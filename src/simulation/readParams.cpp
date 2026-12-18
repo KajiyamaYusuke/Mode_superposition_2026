@@ -168,6 +168,12 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
                     if (enabled != 0 && enabled != 1) throw std::runtime_error(key + " must be 0 or 1");
                     writeDeformationVtu = enabled != 0;
                 }
+                else if (key == "radiationoutputenabled") {
+                    const int enabled = parseIntStrict(rhs, key);
+                    if (enabled != 0 && enabled != 1) throw std::runtime_error(key + " must be 0 or 1");
+                    radiationOutputEnabled = enabled != 0;
+                }
+                else if (key == "radiationdistancem") radiationDistanceM = parseDoubleStrict(rhs, key);
                 else if (key == "vocaltractlengthm") L_vt = parseDoubleStrict(rhs,key);
                 else if (key == "leftfrequencyfile") leftFrequencyFile = rhs;
                 else if (key == "rightfrequencyfile") rightFrequencyFile = rhs;
@@ -279,6 +285,14 @@ bool SimulationParams::validate(std::string& err) const {
     if (N_sub < 1)  { err = "N_sub must be >= 1"; return false; }
     if (N_vt < 1)   { err = "N_vt must be >= 1"; return false; }
     if (!std::isfinite(L_vt) || L_vt < 0.) { err = "vocalTractLengthM must be finite and >=0"; return false; }
+    if (!std::isfinite(radiationDistanceM) || radiationDistanceM <= 0.0) {
+        err = "radiationDistanceM must be finite and > 0";
+        return false;
+    }
+    if (radiationOutputEnabled && (!std::isfinite(dt) || !std::isfinite(rho) || rho <= 0.0)) {
+        err = "radiation output requires finite positive dt and rho";
+        return false;
+    }
     if (iforce < 0 || iforce > 1) {
         err = "iforce must be 0 (flow) or 1 (prescribed force)";
         return false;

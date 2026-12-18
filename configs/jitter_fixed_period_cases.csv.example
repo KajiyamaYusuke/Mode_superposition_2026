@@ -1,0 +1,4 @@
+case_id,flow_path,area_path,stiffness_ratio,pressure_pa
+r0p25,analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat,analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/area.dat,0.25,900
+r0p30,analysis_runs/manual_run_archive/r0p30_P900/snapshot/dat/airflow_vt.dat,analysis_runs/manual_run_archive/r0p30_P900/snapshot/dat/area.dat,0.30,900
+r0p45,analysis_runs/manual_run_archive/r0p45_P900/snapshot/dat/airflow_vt.dat,analysis_runs/manual_run_archive/r0p45_P900/snapshot/dat/area.dat,0.45,900

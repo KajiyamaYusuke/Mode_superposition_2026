@@ -51,10 +51,6 @@ Workflow scripts are machine-specific and collision-checked:
   gate forbids production. Existing matching short results are reusable.
 - `validate_next.py production`: exactly one 20,000-step S3, eight threads
   pinned to distinct currently exposed cores, no deformation VTU.
-- `analyze_r0_residual_aperture.py`: existing all-mode q geometry replay,
-  with the unchanged production C++ intersections compiled into an OFFLINE
-  driver. It never invokes the coupled run loop. A separate old VTU checks
-  the q_n versus updated q_(n+1) time convention.
 - `compare_s2_s3.py`: same old 4999/4999-step windows and final-interval
   exclusion, numerical gates, work decomposition and figures. Old S2 Uu/Pu
   are reconstructed algebraically from STORED Ug, not a new NR/structural/
@@ -67,6 +63,8 @@ Workflow scripts are machine-specific and collision-checked:
 Generated outputs are in `output/kanaya_ablation_next/`. Prior data remain in
 `output/kanaya_ablation/` and must not be overwritten. The persistent archive
 is `/home/kajiyama/code/kanaya_validation_archive/20261022_r0_s3/`.
+The audit and VTU exporter use the saved R0 aperture results. The original
+aperture replay code is available in the promotion commit `be5563e`.
 Generated heavy VTUs are omitted from the archive with explicit manifests;
 all-mode histories and original model inputs are retained. Archived params
 retain original absolute paths; use the archive input mapping to resolve

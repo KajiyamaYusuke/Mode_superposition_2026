@@ -26,7 +26,7 @@ def metrics(record):
     text=(path/'resource_usage.txt').read_text()
     def value(pattern):
         return float(re.search(pattern,text)[1])
-    timings=re.findall(r'^(calcArea|calcForce|f2mode|mode2uf|calcDis|output)\s*:\s*([0-9.eE+\-]+)\s*ms',
+    timings=re.findall(r'^(calcArea|calcForce|f2mode|mode2uf(?:_full|_surface)?|calcDis|output)\s*:\s*([0-9.eE+\-]+)\s*ms',
                        (path/'run.log').read_text(),re.M)
     return {'name':record['name'],'threads':record['threads'],'cpus':record['affinity'],
             'elapsed_s':record['elapsed_s'],'user_s':value(r'User time \(seconds\): ([0-9.]+)'),

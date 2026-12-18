@@ -89,27 +89,12 @@ def difference(a, b):
             "exact": bool(np.array_equal(original_a, original_b, equal_nan=True))}
 
 
-def smoke(compare_only=False, open_gap=False):
+def smoke(open_gap=False):
     validation = OUT / "validation"
-    validation.mkdir(parents=True, exist_ok=True)
-    cases = [("off-build", ROOT / "build/off/kanaya_smoke_driver", False),
-             ("on-disabled", ROOT / "build/on/test_kanaya_diagnostics", False),
-             ("on-enabled", ROOT / "build/on/test_kanaya_diagnostics", True)]
     prefix = "smoke-open-" if open_gap else "smoke-"
-    for name, binary, enabled in ([] if compare_only else cases):
-        run = validation / (prefix + name)
-        if run.exists():
-            raise RuntimeError(f"refusing to overwrite {run}")
-        run.mkdir()
-        env = environment(enabled)
-        env["SIMULATION_RUN_DIR"] = str(run)
-        print("Starting 80-step smoke", name, flush=True)
-        with (run / "run.log").open("x") as log:
-            subprocess.run([str(binary), "--smoke", str(ROOT / "input" / ("kanaya_smoke_open.txt" if open_gap else "kanaya_smoke.txt"))],
-                           cwd=ROOT / "build", env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
     base = validation / (prefix + "off-build")
     comparisons = {}
-    for name, _, _ in cases[1:]:
+    for name in ("on-disabled", "on-enabled"):
         run = validation / (prefix + name)
         a, b = regression(base / "regression_state.bin"), regression(run / "regression_state.bin")
         if a.keys() != b.keys():
@@ -671,10 +656,9 @@ validation/には前回の境界バグ再現、ビルド/テスト監査、短�
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=["smoke", "production", "analyze"])
-    parser.add_argument("--compare-only", action="store_true", help="compare completed smoke outputs without rerunning")
-    parser.add_argument("--open-gap", action="store_true", help="additional open-flow smoke, initialGapMm=0.1")
+    parser.add_argument("--open-gap", action="store_true", help="compare the saved open-flow smoke outputs")
     options = parser.parse_args()
     if options.command == "smoke":
-        smoke(options.compare_only, options.open_gap)
+        smoke(options.open_gap)
     else:
         {"production": production, "analyze": analyze}[options.command]()

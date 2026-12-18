@@ -33,8 +33,8 @@
 - `Ps=900Pa`、剛性比`r0p25`・`r0p30`、`dt=1e-5s`、既知ファイルは両方`stride=5`/`fs=20kHz`。runごとにstep列と実際のstrideを検証。
 - 最重要原データは`analysis_runs/manual_run_archive`。ここは**一切削除・移動・上書きしない**。
 - 既知の流量一次データ（現物再確認とSHA256一致必須）：
-  - r0p25: `analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat`、SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`
-  - r0p30: `analysis_runs/manual_run_archive/r0p30_P900_20261104T071153_3b5765f4/snapshot/dat/airflow_vt.dat`、SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`
+  - r0p25: `analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat`、SHA256`936e26e7d8284e11b76093f19480a46cdb123e33b6457677bd44c8139383cdca`
+  - r0p30: `analysis_runs/manual_run_archive/r0p30_P900/snapshot/dat/airflow_vt.dat`、SHA256`061df933beb293e803d2f50b4c924516803b17dc503f618669fe56e742b7b840`
 - 面積データは同じrunの`snapshot/dat/area.dat`。以前の報告によると`# step area[mm^2]`、step+50断面の51列。**両端2断面を除いた0-based列2〜49の48断面の最小値が`Amin(t)`**。この算出方法をコード・元出力の仕様と照合し、50断面の最小、平均、総面積と混同しない。
 - r0p25の既知area SHA256: `16eca633bbadb06b869b9254b2f834dcf661ecc56e7663ce3c2f766415ec739c`。r0p30: `4e9f3184dc404029351ae9dd8e9de5367e51cb51ca898e1297ac38359327197b`。
 - 時刻は`t=step×dt`。流量/面積が別sample rateの場合でも**元標本の実時刻**を使い、無断で整列/再サンプリングしない。
@@ -138,8 +138,8 @@
 
 ~~~bash
 python3 tools/analyze_airflow_metrics.py \
- --input analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/airflow_vt.dat \
- --area-input analysis_runs/manual_run_archive/r0p25_P900_20261104T064537_9fba0102/snapshot/dat/area.dat \
+ --input analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/airflow_vt.dat \
+ --area-input analysis_runs/manual_run_archive/r0p25_P900/snapshot/dat/area.dat \
  --dt 1e-5 --start 0.50 --end 1.00 --case-id r0p25 \
  --tracking-method all-events --closure-thresholds 3,10 \
  --out-dir analysis_runs/jitter_all_events_20261107/results/r0p25
