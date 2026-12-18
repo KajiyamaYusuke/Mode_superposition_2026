@@ -63,6 +63,10 @@ struct SimulationParams {
     // Diagnostic controls.  pressureRampTimeSec is the documented value for
     // new runs; legacy files that omit it retain the historical 0.05 s ramp.
     double initialGapMm = 0.0;
+    std::string contactMethod = "legacy_same_j";
+    int contactAPSections = 68;
+    int contactGaussPoints = 3;
+    bool initialGeometryOnly = false;
     double pressureRampTimeSec = 0.10;
     bool pressureRampTimeSecExplicit = false;
     // Optional subglottal driving-pressure schedule. Legacy runs remain unchanged.

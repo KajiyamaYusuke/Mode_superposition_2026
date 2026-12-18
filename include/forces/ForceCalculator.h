@@ -12,6 +12,7 @@
 #include "ModalProjector.h"
 #include "FlowModel.h"
 #include "SeparationSelection.h"
+#include "ProjectedZContact.h"
 
 // Temporary façade for the coupled load assembly.  Geometry construction,
 // acoustic state integration, load storage, and modal projection are owned by
@@ -35,6 +36,12 @@ private:
     double lastBlendEndX_ = std::numeric_limits<double>::quiet_NaN();
     double lastSeparationPressure_ = std::numeric_limits<double>::quiet_NaN();
     SeparationSelection lastSeparationSelection_;
+    ProjectedZContact projectedContact;
+    ProjectedContactResult adoptedContact, observedContact;
+    ContactZGrid projectedGrid;
+    int projectedStep = -2;
+    void applyProjectedContactLoads(int step, int contactIter, bool diagnosticOnly);
+    ContactSummary legacyAdopted, legacyObserved;
     void applySwitchedFluidLoads(double t, int n);
 
 public:
@@ -46,6 +53,14 @@ public:
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     const ChannelSections& diagnosticSections() const { return sections; }
 #endif
+    const ChannelSections& channelSections() const { return sections; }
+    const ContactZGrid& contactGrid() const { return projectedGrid; }
+    const ContactSummary& contactSummary(bool observed = false) const {
+        if (sp.contactMethod == "projected_z_3d")
+            return observed ? observedContact.summary : adoptedContact.summary;
+        return observed ? legacyObserved : legacyAdopted;
+    }
+    const std::vector<ContactPatch>& contactPatches() const { return observedContact.patches; }
     const FlowModel& diagnosticFlow() const { return flowModel; }
     // Coupling sequence called by Simulation.
     void updateChannelSections();
@@ -96,6 +111,9 @@ public:
     std::vector<std::vector<double>> prevFdisYL;
     std::vector<std::vector<double>> prevFdisXR;
     std::vector<std::vector<double>> prevFdisYR;
+
+    std::vector<std::vector<double>> prevFdisZL, prevFdisZR;
+    std::vector<std::vector<double>> fdisZL, fdisZR;
 
     bool contactFlag;
 

@@ -21,6 +21,38 @@
 #include <cstdlib>
 #include <optional>
 
+namespace {
+void writeContactSummaryHeader(std::ostream& out) {
+    out << "projected_area_mm2,area_mm2,area_L_mm2,area_R_mm2,FxL_N,FyL_N,FzL_N,FxR_N,FyR_N,FzR_N,"
+           "moment_x_Nm,moment_y_Nm,moment_z_Nm,max_penetration_m,min_ny,min_ny_L,min_ny_R,normal_dot_min,"
+           "max_area_factor,max_damping_pressure_Pa,spring_work_W,damping_work_W,end_low_area_mm2,"
+           "end_high_area_mm2,end_low_FyR_N,end_high_FyR_N,candidates,points,missing,zero_width,"
+           "interpolation_ms,search_ms,integration_ms,scatter_ms,total_ms";
+}
+void writeContactSummary(std::ostream& out, const ContactSummary& q) {
+    out << q.projectedArea << ',' << q.area << ',' << q.areaL << ',' << q.areaR << ','
+        << q.forceL.x << ',' << q.forceL.y << ',' << q.forceL.z << ','
+        << q.forceR.x << ',' << q.forceR.y << ',' << q.forceR.z << ','
+        << q.moment.x << ',' << q.moment.y << ',' << q.moment.z << ','
+        << q.maxPenetration << ',' << q.minNy << ',' << q.minNyL << ',' << q.minNyR << ','
+        << q.normalDotMin << ',' << q.maxAreaFactor << ',' << q.maxDampingPressure << ','
+        << q.springWorkRate << ',' << q.dampingWorkRate << ',' << q.endArea[0] << ',' << q.endArea[1] << ','
+        << q.endForceR[0].y << ',' << q.endForceR[1].y << ',' << q.candidates << ',' << q.points << ','
+        << q.missing << ',' << q.zeroWidth << ',' << q.interpolationMs << ',' << q.searchMs << ','
+        << q.integrationMs << ',' << q.scatterMs << ',' << q.totalMs;
+}
+void writeSurface(std::ostream& out, const Geometry& geometry, const State& state, char side) {
+    for (int i = 0; i < geometry.nxsup; ++i) {
+        for (int j = 0; j < geometry.nsurfz; ++j) {
+            const int id = geometry.surfp[i][j];
+            if (id < 0) continue;
+            const auto& p = state.predictedDisp[id];
+            out << side << ',' << i << ',' << j << ',' << id << ',' << p.ux << ',' << p.uy << ',' << p.uz << '\n';
+        }
+    }
+}
+}
+
 Simulation::Simulation() : fCalc(geomL, geomR, mdataL, mdataR, stateL, stateR, params) {
 }
 
@@ -81,7 +113,12 @@ void Simulation::initialize(const fs::path &parameterFile) {
     fs::copy_file(absoluteParameterFile, runDir / "txt" / "params_used.txt",
                   fs::copy_options::overwrite_existing);
     std::ofstream manifest(runDir / "txt" / "manifest.txt");
-    manifest << "mode2uf_full_backend = cpu\n";
+    manifest << "mode2uf_full_backend = cpu\n"
+             << "contact_method = " << params.contactMethod << '\n'
+             << "contact_ap_sections = " << params.contactAPSections << '\n'
+             << "contact_gauss_points = " << params.contactGaussPoints << '\n'
+             << "contact_min_normal_y = " << ProjectedZContact::minNormalY << '\n'
+             << "initial_geometry_only = " << params.initialGeometryOnly << '\n';
     manifest << "parameter_file = " << absoluteParameterFile << "\n"
              << "nstep = " << params.nstep << "\n"
              << "dt_s = " << params.dt << "\n"
@@ -306,6 +343,31 @@ void Simulation::initialize(const fs::path &parameterFile) {
 }
 
 void Simulation::run() {
+    if (params.initialGeometryOnly) {
+        stateL.predictedDisp = stateL.disp;
+        stateR.predictedDisp = stateR.disp;
+        fCalc.updateChannelSections();
+        fCalc.applyContactLoads(0, 1, true);
+        std::ofstream surface(runDir / "csv" / "initial_surface.csv");
+        surface << std::setprecision(17) << "side,i,j,node_id,x_mm,y_mm,z_mm\n";
+        writeSurface(surface, geomL, stateL, 'L');
+        writeSurface(surface, geomR, stateR, 'R');
+        std::ofstream sections(runDir / "csv" / "initial_channel_sections.csv");
+        sections << std::setprecision(17) << "section_id,x_mm,area_mm2,gap_cubed_mm4,valid\n";
+        const auto& channel = fCalc.channelSections();
+        for (std::size_t i = 0; i < channel.x.size(); ++i)
+            sections << i << ',' << channel.x[i] << ',' << channel.area[i] << ','
+                     << channel.gapCubed[i] << ',' << channel.valid[i] << '\n';
+        std::ofstream stats(runDir / "csv" / "initial_contact.csv");
+        stats << std::setprecision(17) << "M,";
+        writeContactSummaryHeader(stats); stats << '\n' << params.contactAPSections << ',';
+        writeContactSummary(stats, fCalc.contactSummary(true)); stats << '\n';
+        std::ofstream patches(runDir / "csv" / "initial_contact_patches.csv");
+        patches << std::setprecision(17) << "z_mm,x0_mm,x1_mm\n";
+        for (const auto& patch : fCalc.contactPatches())
+            patches << patch.z << ',' << patch.x0 << ',' << patch.x1 << '\n';
+        return;
+    }
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     KanayaDiagnostics kanaya(*this);
 #endif
@@ -358,6 +420,11 @@ void Simulation::run() {
     std::ofstream fgapcubed(datDir / "gap_cubed.dat");
     std::ofstream fseparation(datDir / "separation.dat");
     std::ofstream fdispXY(datDir / "displace_xy.dat");
+    std::ofstream contactTrace(runDir / "csv" / "contact_summary.csv");
+    contactTrace << std::setprecision(17)
+                 << "step,time_s,iterations,stop_reason,force_residual,penetration_residual_m,"
+                    "grid_low_mm,grid_high_mm,dz_mm,observed_max_penetration_m,";
+    writeContactSummaryHeader(contactTrace); contactTrace << '\n';
     std::ofstream methodTrace;
     std::ofstream acousticTrace;
     std::ofstream pressureSchedule;
@@ -462,6 +529,17 @@ void Simulation::run() {
     //num++;
     std::cout << "[Simulation] Output step 0 (Initial State)." << std::endl;
 
+    auto applyContact = [&](int step, int iteration, bool diagnostic = false) {
+        try {
+            fCalc.applyContactLoads(step, iteration, diagnostic);
+        } catch (const std::exception&) {
+            std::ofstream surface(runDir / "csv" / "failed_contact_surface.csv");
+            surface << std::setprecision(17) << "side,i,j,node_id,x_mm,y_mm,z_mm\n";
+            writeSurface(surface, geomL, stateL, 'L');
+            writeSurface(surface, geomR, stateR, 'R');
+            throw;
+        }
+    };
     for (int n = 0; n < params.nstep; n++) {
         double t = n * params.dt;
 
@@ -632,7 +710,7 @@ void Simulation::run() {
             // 5. 接触判定とめり込み力計算 (L / R 相対計算)
             {
                 auto t0 = now();
-                fCalc.applyContactLoads(n, icont);
+                applyContact(n, icont);
                 auto t1 = now();
                 time_calcDis += elapsed_ms(t0, t1);
             }
@@ -690,7 +768,15 @@ void Simulation::run() {
         }
         total_mode2uf_calls += 2;
 
-        fCalc.applyContactLoads(n, icont_used_this_step + 1, true);
+        applyContact(n, icont_used_this_step + 1, true);
+        const auto& grid = fCalc.contactGrid();
+        contactTrace << n << ',' << (n+1)*params.dt << ',' << icont_used_this_step << ','
+                     << (broke_by_convergence ? "converged" : broke_by_no_contact ? "no_contact" : "limit") << ','
+                     << fCalc.contact_force_residual << ',' << fCalc.contact_penetration_residual << ','
+                     << grid.low << ',' << grid.high << ',' << grid.dz << ','
+                     << fCalc.contactSummary(true).maxPenetration << ',';
+        writeContactSummary(contactTrace, fCalc.contactSummary());
+        contactTrace << '\n';
 
         max_icont_used = std::max(max_icont_used, icont_used_this_step);
 

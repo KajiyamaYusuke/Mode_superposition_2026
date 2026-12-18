@@ -38,6 +38,7 @@ add_executable(simulation
     src/forces/forceCalculator.cpp
     src/forces/forceCalculatorFluid.cpp
     src/forces/forceCalculatorContact.cpp
+    src/forces/projectedZContact.cpp
     src/forces/modalProjector.cpp
     src/forces/surfaceLoad.cpp
     src/forces/legacySurfacePressureLoad.cpp
@@ -84,6 +85,14 @@ if(BUILD_TESTING)
             ${CMAKE_BINARY_DIR}/validation/kanaya_unit)
         set_tests_properties(kanaya_diagnostics PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2")
     endif()
+
+    get_target_property(CONTACT_TEST_SOURCES simulation SOURCES)
+    list(REMOVE_ITEM CONTACT_TEST_SOURCES src/main.cpp src/simulation/simulation.cpp)
+    add_executable(test_projected_z_contact tests/test_projected_z_contact.cpp ${CONTACT_TEST_SOURCES})
+    target_include_directories(test_projected_z_contact PRIVATE ${SIMULATION_INCLUDE_DIRS})
+    target_link_libraries(test_projected_z_contact PRIVATE OpenMP::OpenMP_CXX)
+    add_test(NAME projected_z_contact COMMAND test_projected_z_contact)
+    set_tests_properties(projected_z_contact PROPERTIES ENVIRONMENT "OMP_NUM_THREADS=2")
 
     add_executable(test_separation_selection
         tests/test_separation_selection.cpp

@@ -40,9 +40,14 @@ void ForceCalculator::initialize() {
     prevFdisXR.assign(geomR.nxsup, std::vector<double>(geomR.nsurfz, 0.0));
     prevFdisYR.assign(geomR.nxsup, std::vector<double>(geomR.nsurfz, 0.0));
 
+    fdisZL = prevFdisZL = fdisXL;
+    fdisZR = prevFdisZR = fdisXR;
+
     // --- 共有変数の初期化 ---
     const int flowSectionCount = sp.glottalMethods.area ? geomL.nxsup : 50;
     sections.resize(geomL, geomR, flowSectionCount);
+    if (sp.contactMethod == "projected_z_3d" && sections.gapSign != 1.0)
+        throw std::runtime_error("projected_z_3d requires initial yRight >= yLeft orientation");
     psurf.assign(flowSectionCount, 0.0);
     Ug.assign(stateL.nSteps, 0.0);       // ステップ数はL/R共通
 

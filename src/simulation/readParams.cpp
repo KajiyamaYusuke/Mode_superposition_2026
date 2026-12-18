@@ -182,6 +182,15 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
                 else if (key == "leftsurfacenasfile" || key == "leftsurfacefile") leftSurfaceNasFile = rhs;
                 else if (key == "rightsurfacenasfile" || key == "rightsurfacefile") rightSurfaceNasFile = rhs;
                 else if (key == "initialgapmm") initialGapMm = parseDoubleStrict(rhs, key);
+                else if (key == "contactmethod") contactMethod = toLower(rhs);
+                else if (key == "contactapsections") contactAPSections = parseIntStrict(rhs, key);
+                else if (key == "contactgausspoints") contactGaussPoints = parseIntStrict(rhs, key);
+                else if (key == "initialgeometryonly") {
+                    const int enabled = parseIntStrict(rhs, key);
+                    if (enabled != 0 && enabled != 1)
+                        throw std::runtime_error("initialGeometryOnly must be 0 or 1");
+                    initialGeometryOnly = enabled != 0;
+                }
                 else if (key == "pressureramptimesec") {
                     pressureRampTimeSec = parseDoubleStrict(rhs, key);
                     pressureRampTimeSecExplicit = true;
@@ -253,6 +262,20 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
 }
 
 bool SimulationParams::validate(std::string& err) const {
+    if (contactMethod != "legacy_same_j" && contactMethod != "projected_z_3d") {
+        err = "unknown contactMethod"; return false;
+    }
+    if (contactAPSections <= 0 || contactGaussPoints < 1 || contactGaussPoints > 3) {
+        err = "contactAPSections must be positive and contactGaussPoints must be 1, 2 or 3"; return false;
+    }
+    if (contactMethod == "projected_z_3d" && (glottalMethods.any() || apContactDiagnosticEnabled)) {
+        err = "projected_z_3d requires modern glottal methods and no AP exclusion diagnostic"; return false;
+    }
+#ifdef ENABLE_KANAYA_DIAGNOSTICS
+    if (contactMethod == "projected_z_3d") {
+        err = "projected_z_3d requires ENABLE_KANAYA_DIAGNOSTICS=OFF"; return false;
+    }
+#endif
     if (upstreamAcousticProfile != "modern" && upstreamAcousticProfile != "legacy_main") {
         err = "unknown upstreamAcousticProfile"; return false;
     }
@@ -464,6 +487,10 @@ void SimulationParams::print(std::ostream& os) const {
     os << "  contactReferenceFrequencyHz = " << contactReferenceFrequencyHz << "\n";
     os << "  flowBlendLengthMm = " << flowBlendLengthMm << "\n";
     os << "  flowSeparationAreaRatio = " << flowSeparationAreaRatio << "\n";
+    os << "  contactMethod = " << contactMethod << "\n";
+    os << "  contactAPSections = " << contactAPSections << "\n";
+    os << "  contactGaussPoints = " << contactGaussPoints << "\n";
+    os << "  initialGeometryOnly = " << initialGeometryOnly << "\n";
     os << "  initialGapMm = " << initialGapMm << " [mm]\n";
     os << "  pressureProfile = " << pressureProfile << "\n";
     if (pressureProfile != "legacy_cosine") {

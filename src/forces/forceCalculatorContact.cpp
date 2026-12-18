@@ -13,6 +13,12 @@
 #endif
 
 void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnosticOnly) {
+    if (sp.contactMethod == "projected_z_3d") {
+        applyProjectedContactLoads(step, contactIter, diagnosticOnly);
+        return;
+    }
+    ContactSummary summary;
+
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     KanayaDiagnostics::beginContact(diagnosticOnly, contactIter);
 #endif
@@ -571,6 +577,14 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
                 );
             }
 
+            if (!excluded) {
+                summary.area += area * 1e6;
+                summary.areaL += areaL * 1e6;
+                summary.areaR += areaR * 1e6;
+                summary.forceL.x += FxL; summary.forceL.y += FyL;
+                summary.forceR.x += FxR; summary.forceR.y += FyR;
+                ++summary.points;
+            }
             contactFlag = true;
 
 #ifdef PROFILE_CALCDIS
@@ -663,7 +677,9 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
         }
     }
 
+    summary.maxPenetration = maxPenetration;
     if (diagnosticOnly) {
+        legacyObserved = summary;
         contactFlag = savedContactFlag;
         max_force_diff = savedMaxForceDiff;
         contact_force_residual = savedForceResidual;
@@ -728,6 +744,7 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
         }
     }
 
+    legacyAdopted = summary;
     max_contact_penetration = maxPenetration;
     contact_penetration_residual = std::abs(maxPenetration - previous_contact_penetration_);
     previous_contact_penetration_ = maxPenetration;
@@ -781,6 +798,12 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
 }
 
 void ForceCalculator::resetPreviousContactForce() {
+    projectedGrid = {};
+    projectedStep = -2;
+    adoptedContact.summary = {};
+    legacyAdopted = {};
+    for (auto& row : prevFdisZL) std::fill(row.begin(), row.end(), 0.0);
+    for (auto& row : prevFdisZR) std::fill(row.begin(), row.end(), 0.0);
     #pragma omp parallel for schedule(static)
     for (int i = 0; i < static_cast<int>(prevFdisXL.size()); ++i) std::fill(prevFdisXL[i].begin(), prevFdisXL[i].end(), 0.0);
     #pragma omp parallel for schedule(static)
@@ -794,4 +817,50 @@ void ForceCalculator::resetPreviousContactForce() {
     contact_penetration_residual = 0.0;
     max_contact_penetration = 0.0;
 
+}
+
+void ForceCalculator::applyProjectedContactLoads(int step, int contactIter, bool diagnosticOnly) {
+    try {
+        const bool newGrid = projectedStep != step;
+        const ContactZGrid grid = newGrid
+            ? ProjectedZContact::makeGrid(geomL, stateL, geomR, stateR, sp.contactAPSections)
+            : projectedGrid;
+        auto& result = diagnosticOnly ? observedContact : adoptedContact;
+        projectedContact.evaluate(geomL, stateL, geomR, stateR, grid,
+                                  sp.kc1, sp.kc2, sp.kc3, sp.contactReferenceFrequencyHz,
+                                  sp.contactGaussPoints, result, sp.initialGeometryOnly);
+        if (diagnosticOnly) return;
+        if (newGrid) {
+            projectedGrid = grid;
+            projectedStep = step;
+        }
+        max_force_diff = 0.0;
+        double normSquared = 0.0;
+        auto adopt = [&](const std::vector<Point>& forces, int nz,
+                         auto& x, auto& y, auto& z, auto& px, auto& py, auto& pz,
+                         auto& fx, auto& fy, auto& fz) {
+            for (std::size_t i = 0; i < x.size(); ++i) {
+                for (int j = 0; j < nz; ++j) {
+                    const auto& f = forces[i*nz+j];
+                    const double dx = f.x-px[i][j], dy = f.y-py[i][j], dz = f.z-pz[i][j];
+                    fx[i][j] += dx; fy[i][j] += dy; fz[i][j] += dz;
+                    max_force_diff = std::max({max_force_diff,std::abs(dx),std::abs(dy),std::abs(dz)});
+                    normSquared += f.x*f.x+f.y*f.y+f.z*f.z;
+                    x[i][j] = px[i][j] = f.x;
+                    y[i][j] = py[i][j] = f.y;
+                    z[i][j] = pz[i][j] = f.z;
+                }
+            }
+        };
+        adopt(result.left, geomL.nsurfz, fdisXL,fdisYL,fdisZL,prevFdisXL,prevFdisYL,prevFdisZL,fxL,fyL,fzL);
+        adopt(result.right, geomR.nsurfz, fdisXR,fdisYR,fdisZR,prevFdisXR,prevFdisYR,prevFdisZR,fxR,fyR,fzR);
+        contactFlag = result.summary.points > 0;
+        max_contact_penetration = result.summary.maxPenetration;
+        contact_penetration_residual = std::abs(max_contact_penetration - previous_contact_penetration_);
+        previous_contact_penetration_ = max_contact_penetration;
+        contact_force_residual = max_force_diff / std::max(std::sqrt(normSquared), 1e-9);
+    } catch (const std::exception& error) {
+        throw std::runtime_error("contact step=" + std::to_string(step) + " iteration=" +
+                                 std::to_string(contactIter) + ": " + error.what());
+    }
 }
