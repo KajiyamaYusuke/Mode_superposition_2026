@@ -2,9 +2,6 @@
 #define _USE_MATH_DEFINES
 #include "Simulation.h"
 #include "LipRadiation.h"
-#ifdef ENABLE_CUDA_MODE2UF
-#include "CudaMode2uf.h"
-#endif
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
 #include "KanayaDiagnostics.h"
 #endif
@@ -84,11 +81,7 @@ void Simulation::initialize(const fs::path &parameterFile) {
     fs::copy_file(absoluteParameterFile, runDir / "txt" / "params_used.txt",
                   fs::copy_options::overwrite_existing);
     std::ofstream manifest(runDir / "txt" / "manifest.txt");
-#ifdef ENABLE_CUDA_MODE2UF
-    manifest << "mode2uf_full_backend = cuda_cublas\n";
-#else
     manifest << "mode2uf_full_backend = cpu\n";
-#endif
     manifest << "parameter_file = " << absoluteParameterFile << "\n"
              << "nstep = " << params.nstep << "\n"
              << "dt_s = " << params.dt << "\n"
@@ -313,11 +306,6 @@ void Simulation::initialize(const fs::path &parameterFile) {
 }
 
 void Simulation::run() {
-#ifdef ENABLE_CUDA_MODE2UF
-    CudaMode2uf cudaMode2uf(mdataL, mdataR);
-    const char* validationFlag = std::getenv("SIMULATION_VALIDATE_CUDA_MODE2UF");
-    const bool validateCudaMode2uf = validationFlag && std::string(validationFlag) == "1";
-#endif
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     KanayaDiagnostics kanaya(*this);
 #endif
@@ -695,20 +683,11 @@ void Simulation::run() {
         }
         {
             auto t0 = now();
-#ifdef ENABLE_CUDA_MODE2UF
-            cudaMode2uf.reconstruct(geomL, stateL, geomR, stateR, n + 1);
-#else
             stateL.mode2uf(geomL, mdataL, n + 1);
             stateR.mode2uf(geomR, mdataR, n + 1);
-#endif
             auto t1 = now();
             time_mode2uf_full += elapsed_ms(t0, t1);
         }
-#ifdef ENABLE_CUDA_MODE2UF
-        if (validateCudaMode2uf) {
-            cudaMode2uf.compareWithCpu(geomL, mdataL, stateL, geomR, mdataR, stateR, n + 1);
-        }
-#endif
         total_mode2uf_calls += 2;
 
         fCalc.applyContactLoads(n, icont_used_this_step + 1, true);
@@ -767,9 +746,6 @@ void Simulation::run() {
     }
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     kanaya.finish();
-#endif
-#ifdef ENABLE_CUDA_MODE2UF
-    if (validateCudaMode2uf) cudaMode2uf.printComparison(std::cout);
 #endif
 
     std::cout << "\n=== Timing Summary ===\n";
