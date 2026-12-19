@@ -14,7 +14,8 @@
 
 void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnosticOnly) {
     if (sp.contactMethod == "projected_z_3d") {
-        applyProjectedContactLoads(step, contactIter, diagnosticOnly);
+        applyProjectedContactLoads(step, contactIter,
+            diagnosticOnly ? ContactEvaluation::Observe : ContactEvaluation::Adopt);
         return;
     }
     ContactSummary summary;
@@ -22,13 +23,6 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
 #ifdef ENABLE_KANAYA_DIAGNOSTICS
     KanayaDiagnostics::beginContact(diagnosticOnly, contactIter);
 #endif
-
-    const bool savedContactFlag = contactFlag;
-    const double savedMaxForceDiff = max_force_diff;
-    const double savedForceResidual = contact_force_residual;
-    const double savedPenResidual = contact_penetration_residual;
-    const double savedMaxPen = max_contact_penetration;
-    const double savedPreviousPen = previous_contact_penetration_;
 
 #ifdef PROFILE_CALCDIS
     using Clock = std::chrono::high_resolution_clock;
@@ -68,8 +62,10 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
     auto prof_t0 = now();
 #endif
 
-    contactFlag = false;
-    max_force_diff = 0.0;
+    if (!diagnosticOnly) {
+        contactFlag = false;
+        max_force_diff = 0.0;
+    }
 
     double maxPenetration = 0.0;
 
@@ -90,21 +86,23 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
                 || j >= std::max(0, geomL.nsurfz - sp.apContactExcludedRowsPerEnd));
     };
 
-    #pragma omp parallel for schedule(static)
-    for (int i = 0; i < static_cast<int>(fdisXL.size()); ++i) {
-        std::fill(fdisXL[i].begin(), fdisXL[i].end(), 0.0);
-    }
-    #pragma omp parallel for schedule(static)
-    for (int i = 0; i < static_cast<int>(fdisYL.size()); ++i) {
-        std::fill(fdisYL[i].begin(), fdisYL[i].end(), 0.0);
-    }
-    #pragma omp parallel for schedule(static)
-    for (int i = 0; i < static_cast<int>(fdisXR.size()); ++i) {
-        std::fill(fdisXR[i].begin(), fdisXR[i].end(), 0.0);
-    }
-    #pragma omp parallel for schedule(static)
-    for (int i = 0; i < static_cast<int>(fdisYR.size()); ++i) {
-        std::fill(fdisYR[i].begin(), fdisYR[i].end(), 0.0);
+    if (!diagnosticOnly) {
+        #pragma omp parallel for schedule(static)
+        for (int i = 0; i < static_cast<int>(fdisXL.size()); ++i) {
+            std::fill(fdisXL[i].begin(), fdisXL[i].end(), 0.0);
+        }
+        #pragma omp parallel for schedule(static)
+        for (int i = 0; i < static_cast<int>(fdisYL.size()); ++i) {
+            std::fill(fdisYL[i].begin(), fdisYL[i].end(), 0.0);
+        }
+        #pragma omp parallel for schedule(static)
+        for (int i = 0; i < static_cast<int>(fdisXR.size()); ++i) {
+            std::fill(fdisXR[i].begin(), fdisXR[i].end(), 0.0);
+        }
+        #pragma omp parallel for schedule(static)
+        for (int i = 0; i < static_cast<int>(fdisYR.size()); ++i) {
+            std::fill(fdisYR[i].begin(), fdisYR[i].end(), 0.0);
+        }
     }
 
 #ifdef PROFILE_CALCDIS
@@ -563,7 +561,7 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
                 maxPenetration = pen;
             }
 
-            if (!excluded) {
+            if (!diagnosticOnly && !excluded) {
                 addSegmentForceXY(
                     fdisXL, fdisYL,
                     iL, iL + 1, j, sL,
@@ -585,7 +583,7 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
                 summary.forceR.x += FxR; summary.forceR.y += FyR;
                 ++summary.points;
             }
-            contactFlag = true;
+            if (!diagnosticOnly) contactFlag = true;
 
 #ifdef PROFILE_CALCDIS
             call_contacts++;
@@ -640,7 +638,7 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
 
         // Later contact iterations use the candidate topology found in the
         // first iteration.  A new time step always performs a full search.
-        if (contactIter > 1 && !contactPairCache[j].empty()) {
+        if (contactIter > 1 && j < static_cast<int>(contactPairCache.size()) && !contactPairCache[j].empty()) {
             for (const auto& [iL, iR] : contactPairCache[j]) {
                 if (iL < 0 || iL >= static_cast<int>(indexL.size()) ||
                     iR < 0 || iR >= static_cast<int>(indexR.size())) continue;
@@ -680,12 +678,6 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
     summary.maxPenetration = maxPenetration;
     if (diagnosticOnly) {
         legacyObserved = summary;
-        contactFlag = savedContactFlag;
-        max_force_diff = savedMaxForceDiff;
-        contact_force_residual = savedForceResidual;
-        contact_penetration_residual = savedPenResidual;
-        max_contact_penetration = savedMaxPen;
-        previous_contact_penetration_ = savedPreviousPen;
         return;
     }
 
@@ -799,6 +791,7 @@ void ForceCalculator::applyContactLoads(int step, int contactIter, bool diagnost
 
 void ForceCalculator::resetPreviousContactForce() {
     projectedGrid = {};
+    observedGrid = {};
     projectedStep = -2;
     adoptedContact.summary = {};
     legacyAdopted = {};
@@ -819,17 +812,31 @@ void ForceCalculator::resetPreviousContactForce() {
 
 }
 
-void ForceCalculator::applyProjectedContactLoads(int step, int contactIter, bool diagnosticOnly) {
+void ForceCalculator::validateContactPrediction(int step, int contactIter) {
+    if (sp.contactMethod == "projected_z_3d")
+        applyProjectedContactLoads(step, contactIter, ContactEvaluation::Validate);
+}
+
+void ForceCalculator::applyProjectedContactLoads(int step, int contactIter, ContactEvaluation evaluation) {
     try {
         const bool newGrid = projectedStep != step;
         const ContactZGrid grid = newGrid
             ? ProjectedZContact::makeGrid(geomL, stateL, geomR, stateR, sp.contactAPSections)
             : projectedGrid;
-        auto& result = diagnosticOnly ? observedContact : adoptedContact;
+        if (evaluation == ContactEvaluation::Validate) {
+            projectedContact.validate(geomL, stateL, geomR, stateR, grid,
+                                      sp.kc1, sp.kc2, sp.kc3, sp.contactReferenceFrequencyHz,
+                                      sp.contactGaussPoints);
+            return;
+        }
+        auto& result = evaluation == ContactEvaluation::Observe ? observedContact : adoptedContact;
         projectedContact.evaluate(geomL, stateL, geomR, stateR, grid,
                                   sp.kc1, sp.kc2, sp.kc3, sp.contactReferenceFrequencyHz,
                                   sp.contactGaussPoints, result, sp.initialGeometryOnly);
-        if (diagnosticOnly) return;
+        if (evaluation == ContactEvaluation::Observe) {
+            observedGrid = grid;
+            return;
+        }
         if (newGrid) {
             projectedGrid = grid;
             projectedStep = step;

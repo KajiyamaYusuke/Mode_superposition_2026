@@ -210,6 +210,8 @@ int main() {
         modeR.modes = modeL.modes;
         dl.state.nSteps = dr.state.nSteps = 2;
         SimulationParams params;
+        check(params.contactAPSections == 136 && params.contactDiagnosticInterval == 1,
+              "unexpected contact diagnostic defaults");
         params.contactMethod = "projected_z_3d";
         params.kc1 = kc1;
         params.kc2 = kc2;
@@ -249,11 +251,18 @@ int main() {
                 sumZ += value;
         near(fc.fiR[0], sumZ);
         check(std::abs(fc.contactSummary().forceR.z) > 0, "missing z reaction");
+        fc.validateContactPrediction(0, 2);
+        check(fc.fzR == saved && fc.prevFdisZR == previous && fc.contact_force_residual == residual,
+              "validation modified adopted state");
+        check(!fc.contactGrid(true).valid, "validation created a diagnostic grid");
         fc.applyContactLoads(0, 2, true);
         check(fc.fzR == saved && fc.prevFdisZR == previous && fc.contact_force_residual == residual,
               "diagnostic modified state");
         check(fc.contactGrid().low == gridBefore.low && fc.contactGrid().dz == gridBefore.dz,
               "diagnostic changed grid");
+        check(fc.contactGrid(true).low == gridBefore.low && fc.contactGrid(true).dz == gridBefore.dz,
+              "observed grid differs from the fixed iteration grid");
+
         fc.applyContactLoads(0, 2);
         check(fc.fzR == saved, "repeated load accumulated");
         near(fc.contact_force_residual, 0);
@@ -268,6 +277,49 @@ int main() {
                     near(value, 0.001);
         fc.resetPreviousContactForce();
         check(!fc.contactGrid().valid, "reset retained grid");
+        // With ncont=0 there is no adopted grid. Observation must report
+        // the locally created grid and leave the adopted state untouched.
+        for (auto &v : dr.state.predictedDisp)
+            v.uy -= 0.2;
+        auto beforeObservation = fc.fzR;
+        fc.validateContactPrediction(1, 1);
+        check(!fc.contactGrid().valid && !fc.contactGrid(true).valid, "validation adopted a grid");
+        fc.applyContactLoads(1, 1, true);
+        auto observedGrid = fc.contactGrid(true);
+        check(!fc.contactGrid().valid && observedGrid.valid && observedGrid.sections == 136,
+              "ncont=0 observation lost the diagnostic grid");
+        near(observedGrid.high - observedGrid.low, observedGrid.sections * observedGrid.dz);
+        check(fc.contactSummary(true).maxPenetration > 0 && fc.contactSummary().points == 0,
+              "ncont=0 observation adopted a contact load");
+        check(fc.fzR == beforeObservation && fc.contact_force_residual == 0 && !fc.contactFlag,
+              "ncont=0 observation modified solver state");
+        for (auto &row : fc.prevFdisZR)
+            for (double value : row)
+                near(value, 0.0);
+
+        // The legacy detailed observation also preserves the active force
+        // buffers and candidate cache.
+        SimulationParams legacyParams = params;
+        legacyParams.contactMethod = "legacy_same_j";
+        ForceCalculator legacy(dl.geom, dr.geom, modeL, modeR, dl.state, dr.state, legacyParams);
+        legacy.initialize();
+        legacy.resetPreviousContactForce();
+        legacy.applyContactLoads(0, 1);
+        auto legacyX = legacy.fdisXR;
+        auto legacyY = legacy.fdisYR;
+        auto legacyPrev = legacy.prevFdisYR;
+        auto legacyFy = legacy.fyR;
+        auto legacyCache = legacy.contactPairCache;
+        const auto legacyResidual = legacy.contact_force_residual;
+        const bool legacyFlag = legacy.contactFlag;
+        for (auto &v : dr.state.predictedDisp)
+            v.uy += 0.2;
+        legacy.applyContactLoads(0, 2, true);
+        check(legacy.fdisXR == legacyX && legacy.fdisYR == legacyY && legacy.prevFdisYR == legacyPrev &&
+                  legacy.fyR == legacyFy && legacy.contactPairCache == legacyCache &&
+                  legacy.contact_force_residual == legacyResidual && legacy.contactFlag == legacyFlag,
+              "legacy observation modified solver state");
+
         // T10: no crossing of missing grid entries, reversed AP, degenerate normal,
         // reversed x projection, and expanding beyond a fixed z grid.
         Fold missing(x, {0, 1, 2, 3}, 0, 0, -0.1, 0.2);
@@ -286,6 +338,16 @@ int main() {
         throws([&] { evaluate(l, nonfinite); }, "nonfinite vertex");
         Fold vertical(x, z, 2000, 0, 0), verticalR(x, z, 2000, 0, -0.1, 0.2);
         throws([&] { evaluate(vertical, verticalR); }, "normal y below guard");
+        ProjectedZContact guardKernel;
+        auto verticalGrid =
+            guardKernel.makeGrid(vertical.geom, vertical.state, verticalR.geom, verticalR.state, 136);
+        throws(
+            [&] {
+                guardKernel.validate(vertical.geom, vertical.state, verticalR.geom, verticalR.state,
+                                     verticalGrid, kc1, kc2, kc3, hz, 3);
+            },
+            "normal y below guard");
+
         Fold reversed(x, z, 0, 0, -0.1);
         for (int j = 0; j < 3; ++j)
             std::swap(reversed.state.predictedDisp[3 + j].ux, reversed.state.predictedDisp[6 + j].ux);
@@ -300,6 +362,9 @@ int main() {
             [&] {
                 kernel.evaluate(l.geom, l.state, closed.geom, closed.state, grid, kc1, kc2, kc3, hz, 3, temp);
             },
+            "outside fixed grid");
+        throws(
+            [&] { kernel.validate(l.geom, l.state, closed.geom, closed.state, grid, kc1, kc2, kc3, hz, 3); },
             "outside fixed grid");
         // T11: one-time rigid coordinate and modal-vector rotation.
         const double angle = 5 * std::acos(-1.0) / 180.0;

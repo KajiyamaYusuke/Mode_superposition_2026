@@ -185,6 +185,7 @@ bool SimulationParams::loadFromFile(const fs::path& filename, std::string& err) 
                 else if (key == "contactmethod") contactMethod = toLower(rhs);
                 else if (key == "contactapsections") contactAPSections = parseIntStrict(rhs, key);
                 else if (key == "contactgausspoints") contactGaussPoints = parseIntStrict(rhs, key);
+                else if (key == "contactdiagnosticinterval") contactDiagnosticInterval = parseIntStrict(rhs, key);
                 else if (key == "initialopeningangleleftdeg") initialOpeningAngleLeftDeg = parseDoubleStrict(rhs,key);
                 else if (key == "initialopeninganglerightdeg") initialOpeningAngleRightDeg = parseDoubleStrict(rhs,key);
                 else if (key == "initialopeninganteriorend") initialOpeningAnteriorEnd = toLower(rhs);
@@ -292,6 +293,9 @@ bool SimulationParams::validate(std::string& err) const {
     }
     if (contactAPSections <= 0 || contactGaussPoints < 1 || contactGaussPoints > 3) {
         err = "contactAPSections must be positive and contactGaussPoints must be 1, 2 or 3"; return false;
+    }
+    if (contactDiagnosticInterval < 0) {
+        err = "contactDiagnosticInterval must be >= 0"; return false;
     }
     if (contactMethod == "projected_z_3d" && (glottalMethods.any() || apContactDiagnosticEnabled)) {
         err = "projected_z_3d requires modern glottal methods and no AP exclusion diagnostic"; return false;
@@ -515,6 +519,7 @@ void SimulationParams::print(std::ostream& os) const {
     os << "  contactMethod = " << contactMethod << "\n";
     os << "  contactAPSections = " << contactAPSections << "\n";
     os << "  contactGaussPoints = " << contactGaussPoints << "\n";
+    os << "  contactDiagnosticInterval = " << contactDiagnosticInterval << "\n";
     os << "  initialGeometryOnly = " << initialGeometryOnly << "\n";
     os << "  initialOpeningAngleLeftDeg = " << initialOpeningAngleLeftDeg << "\n";
     os << "  initialOpeningAngleRightDeg = " << initialOpeningAngleRightDeg << "\n";

@@ -45,6 +45,11 @@ class ProjectedZContact {
                   const State &rightState, const ContactZGrid &grid, double kc1, double kc2, double kc3,
                   double referenceHz, int gaussPoints, ProjectedContactResult &result,
                   bool recordPatches = false);
+    // Run the same numerical guards without calculating diagnostic summaries
+    // or distributing forces to nodes.
+    void validate(const Geometry &left, const State &leftState, const Geometry &right,
+                  const State &rightState, const ContactZGrid &grid, double kc1, double kc2, double kc3,
+                  double referenceHz, int gaussPoints);
 
   private:
     struct Vertex {
@@ -74,8 +79,14 @@ class ProjectedZContact {
                             Surface &work, const char *side, ContactSummary &summary);
     static void envelope(const Geometry &geometry, const ContactZGrid &grid, int slice, bool left,
                          Surface &work, ContactSummary &summary);
+    template <bool Collect>
     static void integrate(const Segment &left, const Segment &right, double low, double high, double z,
                           const ContactZGrid &grid, int nzLeft, int nzRight, double kc1, double kc2,
                           double kc3, double omega2, int gaussPoints, ProjectedContactResult &result,
                           bool recordPatches);
+    template <bool Collect>
+    void evaluateImpl(const Geometry &left, const State &leftState, const Geometry &right,
+                      const State &rightState, const ContactZGrid &grid, double kc1, double kc2, double kc3,
+                      double referenceHz, int gaussPoints, ProjectedContactResult &result,
+                      bool recordPatches);
 };

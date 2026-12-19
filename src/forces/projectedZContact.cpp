@@ -250,6 +250,7 @@ void ProjectedZContact::envelope(const Geometry &g, const ContactZGrid &grid, in
     }
 }
 
+template <bool Collect>
 void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low, double high, double z,
                                   const ContactZGrid &grid, int nzL, int nzR, double kc1, double kc2,
                                   double kc3, double omega2, int gaussPoints, ProjectedContactResult &out,
@@ -273,11 +274,19 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
     }
     if (high - low <= epsilon)
         return;
-    if (record)
-        out.patches.push_back({z, low, high});
+    if constexpr (Collect) {
+        if (record)
+            out.patches.push_back({z, low, high});
+    }
     auto &stats = out.summary;
     auto normal = [&](const Segment &s, double u, const char *side) {
         Point tx = s.b->position - s.a->position, tz = lerp(s.a->tz, s.b->tz, u);
+        // The matching material edges in the reference shape (after the
+        // initial rigid rotation) define the signed xz projection. Keep
+        // that orientation for the current cross product and reject a
+        // reversed or degenerate projection. Use the reference sign to
+        // orient both unit normals in the positive-y (left-to-right)
+        // direction, independently of the current signed gap.
         Point ref = cross(s.b->reference - s.a->reference, lerp(s.a->referenceTz, s.b->referenceTz, u));
         Point n = cross(tx, tz);
         const Point p = lerp(s.a->position, s.b->position, u);
@@ -301,11 +310,13 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
         Point n = scale(sum, 1 / length);
         if (!(n.y >= minNormalY))
             fail("common normal below guard", "LR", l.row, l.a->j, {x, 0, z});
-        stats.minNyL = std::min(stats.minNyL, nl.y);
-        stats.minNyR = std::min(stats.minNyR, nr.y);
-        stats.minNy = std::min(stats.minNy, n.y);
-        stats.normalDotMin = std::min(stats.normalDotMin, dot(nl, nr));
-        stats.maxAreaFactor = std::max(stats.maxAreaFactor, 1 / n.y);
+        if constexpr (Collect) {
+            stats.minNyL = std::min(stats.minNyL, nl.y);
+            stats.minNyR = std::min(stats.minNyR, nr.y);
+            stats.minNy = std::min(stats.minNy, n.y);
+            stats.normalDotMin = std::min(stats.normalDotMin, dot(nl, nr));
+            stats.maxAreaFactor = std::max(stats.maxAreaFactor, 1 / n.y);
+        }
         return n;
     };
     // Endpoints capture the exact maximum for a linear gap with constant normal.
@@ -313,7 +324,8 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
         if (gap(x) < 0) {
             Point nl, nr;
             Point n = normals(fraction(l, x), fraction(r, x), x, nl, nr);
-            stats.maxPenetration = std::max(stats.maxPenetration, -gap(x) * n.y * 1e-3);
+            if constexpr (Collect)
+                stats.maxPenetration = std::max(stats.maxPenetration, -gap(x) * n.y * 1e-3);
         }
     const double offset = gaussPoints == 2 ? 1 / std::sqrt(3.0) : std::sqrt(3.0 / 5.0);
     const std::array<double, 3> xg{(1 - offset) / 2, gaussPoints == 2 ? (1 + offset) / 2 : 0.5,
@@ -326,8 +338,10 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
             const double w0 = weight * (1 - v.tau), w1 = weight * v.tau;
             if (w0 < 0 || w1 < 0)
                 fail("negative nodal weight", "LR", v.i, v.j, v.position);
-            dst[index] = add(dst[index], scale(f, w0));
-            dst[index + 1] = add(dst[index + 1], scale(f, w1));
+            if constexpr (Collect) {
+                dst[index] = add(dst[index], scale(f, w0));
+                dst[index + 1] = add(dst[index + 1], scale(f, w1));
+            }
         };
         addVertex(*s.a, 1 - u);
         addVertex(*s.b, u);
@@ -354,27 +368,28 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
         const Point force = scale(n, std::max(0.0, spring + damping) * area * 1e-6);
         if (!finite(force) || !std::isfinite(area))
             fail("nonfinite contact load", "LR", l.row, l.a->j, {x, 0, z});
-        stats.projectedArea += projected;
-        stats.area += area;
-        stats.areaL += projected / nl.y;
-        stats.areaR += projected / nr.y;
-        stats.maxPenetration = std::max(stats.maxPenetration, pen);
-        stats.maxDampingPressure = std::max(stats.maxDampingPressure, damping);
-        stats.forceL = add(stats.forceL, scale(force, -1));
-        stats.forceR = add(stats.forceR, force);
-        stats.moment =
-            add(stats.moment,
-                scale(cross(lerp(r.a->position, r.b->position, sr) - lerp(l.a->position, l.b->position, sl),
-                            force),
-                      1e-3));
-        stats.springWorkRate += dot(relative, n) * spring * area * 1e-9;
-        stats.dampingWorkRate += dot(relative, n) * damping * area * 1e-9;
-        for (int end = 0; end < 2; ++end)
-            if (end == 0 ? z - grid.commonLow <= 0.5 : grid.commonHigh - z <= 0.5) {
-                stats.endArea[end] += area;
-                stats.endForceR[end] = add(stats.endForceR[end], force);
-            }
-        ++stats.points;
+        if constexpr (Collect) {
+            stats.projectedArea += projected;
+            stats.area += area;
+            stats.areaL += projected / nl.y;
+            stats.areaR += projected / nr.y;
+            stats.maxPenetration = std::max(stats.maxPenetration, pen);
+            stats.maxDampingPressure = std::max(stats.maxDampingPressure, damping);
+            stats.forceL = add(stats.forceL, scale(force, -1));
+            stats.forceR = add(stats.forceR, force);
+            stats.moment = add(stats.moment, scale(cross(lerp(r.a->position, r.b->position, sr) -
+                                                             lerp(l.a->position, l.b->position, sl),
+                                                         force),
+                                                   1e-3));
+            stats.springWorkRate += dot(relative, n) * spring * area * 1e-9;
+            stats.dampingWorkRate += dot(relative, n) * damping * area * 1e-9;
+            for (int end = 0; end < 2; ++end)
+                if (end == 0 ? z - grid.commonLow <= 0.5 : grid.commonHigh - z <= 0.5) {
+                    stats.endArea[end] += area;
+                    stats.endForceR[end] = add(stats.endForceR[end], force);
+                }
+            ++stats.points;
+        }
         auto begin = record ? Clock::now() : Clock::time_point{};
         scatter(l, sl, nzL, scale(force, -1), out.left);
         scatter(r, sr, nzR, force, out.right);
@@ -386,13 +401,29 @@ void ProjectedZContact::integrate(const Segment &l, const Segment &r, double low
 void ProjectedZContact::evaluate(const Geometry &l, const State &a, const Geometry &r, const State &b,
                                  const ContactZGrid &grid, double kc1, double kc2, double kc3, double hz,
                                  int gaussPoints, ProjectedContactResult &out, bool record) {
+    evaluateImpl<true>(l, a, r, b, grid, kc1, kc2, kc3, hz, gaussPoints, out, record);
+}
+
+void ProjectedZContact::validate(const Geometry &l, const State &a, const Geometry &r, const State &b,
+                                 const ContactZGrid &grid, double kc1, double kc2, double kc3, double hz,
+                                 int gaussPoints) {
+    ProjectedContactResult scratch;
+    evaluateImpl<false>(l, a, r, b, grid, kc1, kc2, kc3, hz, gaussPoints, scratch, false);
+}
+
+template <bool Collect>
+void ProjectedZContact::evaluateImpl(const Geometry &l, const State &a, const Geometry &r, const State &b,
+                                     const ContactZGrid &grid, double kc1, double kc2, double kc3, double hz,
+                                     int gaussPoints, ProjectedContactResult &out, bool record) {
     if (gaussPoints < 1 || gaussPoints > 3)
         throw std::runtime_error("projected_z_3d: Gauss points must be 1, 2 or 3");
     auto start = record ? Clock::now() : Clock::time_point{};
     out.summary = {};
     out.patches.clear();
-    out.left.assign(static_cast<std::size_t>(l.nxsup) * l.nsurfz, Point{});
-    out.right.assign(static_cast<std::size_t>(r.nxsup) * r.nsurfz, Point{});
+    if constexpr (Collect) {
+        out.left.assign(static_cast<std::size_t>(l.nxsup) * l.nsurfz, Point{});
+        out.right.assign(static_cast<std::size_t>(r.nxsup) * r.nsurfz, Point{});
+    }
     auto actual = commonRange(l, a.predictedDisp, r, b.predictedDisp);
     if (!hasRange(actual))
         return;
@@ -424,8 +455,9 @@ void ProjectedZContact::evaluate(const Geometry &l, const State &a, const Geomet
             if (hi - lo > epsilon) {
                 ++out.summary.candidates;
                 begin = record ? Clock::now() : Clock::time_point{};
-                integrate(leftWorkspace.segments[x.segment], rightWorkspace.segments[y.segment], lo, hi, z,
-                          grid, l.nsurfz, r.nsurfz, kc1, kc2, kc3, omega * omega, gaussPoints, out, record);
+                integrate<Collect>(leftWorkspace.segments[x.segment], rightWorkspace.segments[y.segment], lo,
+                                   hi, z, grid, l.nsurfz, r.nsurfz, kc1, kc2, kc3, omega * omega, gaussPoints,
+                                   out, record);
                 if (record)
                     out.summary.integrationMs += elapsed(begin);
             }

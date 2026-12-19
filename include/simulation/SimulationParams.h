@@ -65,8 +65,9 @@ struct SimulationParams {
     // new runs; legacy files that omit it retain the historical 0.05 s ramp.
     double initialGapMm = 0.0;
     std::string contactMethod = "legacy_same_j";
-    int contactAPSections = 68;
+    int contactAPSections = 136;
     int contactGaussPoints = 3;
+    int contactDiagnosticInterval = 1;
     bool initialGeometryOnly = false;
     double initialOpeningAngleLeftDeg = 0.0;
     double initialOpeningAngleRightDeg = 0.0;

@@ -138,6 +138,10 @@ void Simulation::initialize(const fs::path &parameterFile) {
              << "contact_method = " << params.contactMethod << '\n'
              << "contact_ap_sections = " << params.contactAPSections << '\n'
              << "contact_gauss_points = " << params.contactGaussPoints << '\n'
+             << "contact_diagnostic_interval = " << params.contactDiagnosticInterval << '\n'
+             << "contact_summary_time_reference = step_n, nominal_prediction_time_(n+1)*dt; see docs/plans/CONTACT_DIAGNOSTIC_OPERATION.md\n"
+             << "initial_opening_paired_gap_definition = minimum yRight-yLeft over matched material i at the chosen AP end on each fold; physical z may differ\n"
+             << "contact_common_z_gap_definition = interpolated yRight-yLeft at the same physical (x,z); normal gap multiplies by common normal_y\n"
              << "contact_min_normal_y = " << ProjectedZContact::minNormalY << '\n'
              << "initial_geometry_only = " << params.initialGeometryOnly << '\n'
              << "initial_opening_left_deg = " << params.initialOpeningAngleLeftDeg << '\n'
@@ -426,9 +430,7 @@ void Simulation::run() {
             sections << i << ',' << channel.x[i] << ',' << channel.area[i] << ','
                      << channel.gapCubed[i] << ',' << channel.valid[i] << ',' << channel.commonSpan[i] << '\n';
         std::ofstream stats(runDir / "csv" / "initial_contact.csv");
-        ContactZGrid grid;
-        if (params.contactMethod == "projected_z_3d")
-            grid = ProjectedZContact::makeGrid(geomL,stateL,geomR,stateR,params.contactAPSections);
+        const auto& grid = fCalc.contactGrid(true);
         stats << std::setprecision(17) << "M,grid_low_mm,grid_high_mm,dz_mm,";
         writeContactSummaryHeader(stats);
         stats << '\n' << params.contactAPSections << ',' << grid.low << ',' << grid.high << ',' << grid.dz << ',';
@@ -452,6 +454,8 @@ void Simulation::run() {
     double time_mode2uf_full = 0.0;
     double time_mode2uf_surface = 0.0;
     double time_calcDis = 0.0;
+    double time_contactDiagnostic = 0.0;
+    double time_contactValidation = 0.0;
     double time_output = 0.0;
 
     //DEBUG
@@ -493,11 +497,20 @@ void Simulation::run() {
     std::ofstream fgapcubed(datDir / "gap_cubed.dat");
     std::ofstream fseparation(datDir / "separation.dat");
     std::ofstream fdispXY(datDir / "displace_xy.dat");
-    std::ofstream contactTrace(runDir / "csv" / "contact_summary.csv");
-    contactTrace << std::setprecision(17)
-                 << "step,time_s,iterations,stop_reason,force_residual,penetration_residual_m,"
-                    "grid_low_mm,grid_high_mm,dz_mm,observed_max_penetration_m,";
-    writeContactSummaryHeader(contactTrace); contactTrace << '\n';
+    const fs::path contactTracePath = runDir / "csv" / "contact_summary.csv";
+    std::ofstream contactTrace;
+    if (params.contactDiagnosticInterval > 0) {
+        contactTrace.open(contactTracePath);
+        if (!contactTrace) throw std::runtime_error("Cannot open contact_summary.csv");
+        contactTrace << std::setprecision(17)
+                     << "step,time_s,iterations,stop_reason,force_residual,penetration_residual_m,"
+                        "grid_low_mm,grid_high_mm,dz_mm,observed_max_penetration_m,";
+        writeContactSummaryHeader(contactTrace); contactTrace << '\n';
+    } else {
+        // A normal run replaces its previous output; remove a stale summary
+        // when detailed contact diagnostics are disabled.
+        fs::remove(contactTracePath);
+    }
     std::ofstream methodTrace;
     std::ofstream acousticTrace;
     std::ofstream pressureSchedule;
@@ -602,9 +615,9 @@ void Simulation::run() {
     //num++;
     std::cout << "[Simulation] Output step 0 (Initial State)." << std::endl;
 
-    auto applyContact = [&](int step, int iteration, bool diagnostic = false) {
+    auto withContactFailureSnapshot = [&](auto operation) {
         try {
-            fCalc.applyContactLoads(step, iteration, diagnostic);
+            operation();
         } catch (const std::exception&) {
             std::ofstream surface(runDir / "csv" / "failed_contact_surface.csv");
             surface << std::setprecision(17) << "side,i,j,node_id,x_mm,y_mm,z_mm\n";
@@ -783,7 +796,7 @@ void Simulation::run() {
             // 5. 接触判定とめり込み力計算 (L / R 相対計算)
             {
                 auto t0 = now();
-                applyContact(n, icont);
+                withContactFailureSnapshot([&] { fCalc.applyContactLoads(n, icont); });
                 auto t1 = now();
                 time_calcDis += elapsed_ms(t0, t1);
             }
@@ -841,15 +854,31 @@ void Simulation::run() {
         }
         total_mode2uf_calls += 2;
 
-        applyContact(n, icont_used_this_step + 1, true);
-        const auto& grid = fCalc.contactGrid();
-        contactTrace << n << ',' << (n+1)*params.dt << ',' << icont_used_this_step << ','
-                     << (broke_by_convergence ? "converged" : broke_by_no_contact ? "no_contact" : "limit") << ','
-                     << fCalc.contact_force_residual << ',' << fCalc.contact_penetration_residual << ','
-                     << grid.low << ',' << grid.high << ',' << grid.dz << ','
-                     << fCalc.contactSummary(true).maxPenetration << ',';
-        writeContactSummary(contactTrace, fCalc.contactSummary());
-        contactTrace << '\n';
+        const bool sampleContact = params.contactDiagnosticInterval > 0
+            && n % params.contactDiagnosticInterval == 0;
+        if (sampleContact) {
+            auto t0 = now();
+            withContactFailureSnapshot([&] {
+                fCalc.applyContactLoads(n, icont_used_this_step + 1, true);
+            });
+            const auto& grid = fCalc.contactGrid(true);
+            contactTrace << n << ',' << (n+1)*params.dt << ',' << icont_used_this_step << ','
+                         << (broke_by_convergence ? "converged" : broke_by_no_contact ? "no_contact" : "limit") << ','
+                         << fCalc.contact_force_residual << ',' << fCalc.contact_penetration_residual << ','
+                         << grid.low << ',' << grid.high << ',' << grid.dz << ','
+                         << fCalc.contactSummary(true).maxPenetration << ',';
+            writeContactSummary(contactTrace, fCalc.contactSummary());
+            contactTrace << '\n';
+            time_contactDiagnostic += elapsed_ms(t0, now());
+        } else if (params.contactMethod == "projected_z_3d") {
+            // Check the exact final prediction on every step, independently
+            // of whether detailed contact observations are requested.
+            auto t0 = now();
+            withContactFailureSnapshot([&] {
+                fCalc.validateContactPrediction(n, icont_used_this_step + 1);
+            });
+            time_contactValidation += elapsed_ms(t0, now());
+        }
 
         max_icont_used = std::max(max_icont_used, icont_used_this_step);
 
@@ -914,10 +943,12 @@ void Simulation::run() {
     std::cout << "mode2uf_full    : " << time_mode2uf_full << " ms\n";
     std::cout << "mode2uf_surface : " << time_mode2uf_surface << " ms\n";
     std::cout << "calcDis   : " << time_calcDis << " ms\n";
+    std::cout << "contactDiagnostic : " << time_contactDiagnostic << " ms\n";
+    std::cout << "contactValidation : " << time_contactValidation << " ms\n";
     std::cout << "output    : " << time_output << " ms\n";
     std::cout << "for all   : "
               << (time_calcArea + time_calcDis + time_calcForce + time_f2mode + time_mode2uf_full +
-                  time_mode2uf_surface + time_output) /
+                  time_mode2uf_surface + time_output + time_contactDiagnostic + time_contactValidation) /
                          60000
               << " min\n";
 

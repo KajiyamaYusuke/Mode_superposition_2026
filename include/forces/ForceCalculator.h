@@ -38,9 +38,10 @@ private:
     SeparationSelection lastSeparationSelection_;
     ProjectedZContact projectedContact;
     ProjectedContactResult adoptedContact, observedContact;
-    ContactZGrid projectedGrid;
+    ContactZGrid projectedGrid, observedGrid;
     int projectedStep = -2;
-    void applyProjectedContactLoads(int step, int contactIter, bool diagnosticOnly);
+    enum class ContactEvaluation { Adopt, Observe, Validate };
+    void applyProjectedContactLoads(int step, int contactIter, ContactEvaluation evaluation);
     ContactSummary legacyAdopted, legacyObserved;
     void applySwitchedFluidLoads(double t, int n);
 
@@ -54,7 +55,9 @@ public:
     const ChannelSections& diagnosticSections() const { return sections; }
 #endif
     const ChannelSections& channelSections() const { return sections; }
-    const ContactZGrid& contactGrid() const { return projectedGrid; }
+    const ContactZGrid& contactGrid(bool observed = false) const {
+        return observed ? observedGrid : projectedGrid;
+    }
     const ContactSummary& contactSummary(bool observed = false) const {
         if (sp.contactMethod == "projected_z_3d")
             return observed ? observedContact.summary : adoptedContact.summary;
@@ -68,6 +71,7 @@ public:
     void projectLoadsToModes();
     void applyContactLoads(int step = -1, int contactIter = -1,
                            bool diagnosticOnly = false);
+    void validateContactPrediction(int step, int contactIter);
     double sectionX(int index) const {
         return (index >= 0 && index < static_cast<int>(sections.x.size()))
             ? sections.x[index] : std::numeric_limits<double>::quiet_NaN();

@@ -61,7 +61,8 @@
 | キー | デフォルト | 内容 |
 |---|---:|---|
 | contactMethod | legacy_same_j | 旧方式を保存。新方式を実行する場合 projected_z_3d を明示する。 |
-| contactAPSections | 68 | B'の共通物理z積分区間数。正の整数（34/68/136/272は静的収束用）。 |
+| contactAPSections | 136 | B'の共通物理z積分区間数。静的収束試験に基づく既定値（34/68/136/272は静的収束用）。 |
+| contactDiagnosticInterval | 1 | 接触詳細診断の間隔（0は無効）。[運用・出力時刻](CONTACT_DIAGNOSTIC_OPERATION.md)を参照。 |
 | contactGaussPoints | 3 | B'のx方向求積点数。1/2/3を比較用に対応してもよいが、本試験は3点。 |
 | initialOpeningAngleLeftDeg | 0.0 | 左声帯の外転方向回転角の大きさ [deg] |
 | initialOpeningAngleRightDeg | 0.0 | 右声帯の外転方向回転角の大きさ [deg] |
@@ -82,7 +83,7 @@
 今回実行するパラメータの要点（前交連方向は未確認なので、z_min/z_maxのいずれかを実測確認前に固定しない）:
 
     contactMethod = projected_z_3d
-    contactAPSections = 68
+    contactAPSections = 136
     contactGaussPoints = 3
     initialGapMm = 0.0
     initialOpeningAngleLeftDeg = 0.0
